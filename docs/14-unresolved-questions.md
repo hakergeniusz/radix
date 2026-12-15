@@ -117,6 +117,19 @@ like the section above; the original investigation rows are unchanged.
   widths it shows the single full grid of doc 16 §2, which Radix keeps; the
   below-700 carousel would contradict that layout, so only the in-widget
   animations above were cloned.
+- **Mode-switch animations (owner-directed, superseding doc 17 §6).** Doc 17
+  measured the reference app's mode switches as instant and advised adding
+  nothing; at the owner's request Radix now animates the same-width edges:
+  the keypad stack slides carousel-style between the wide pads
+  (Advanced↔Financial↔Programming↔Keyboard, ~200 ms, direction by mode
+  order) and the calc/conversion stack crossfades at the shared 360px width
+  (Basic↔Conversion). Width-changing edges (Basic↔wide modes,
+  Conversion↔wide modes) stay instant — a stack transition across a resize
+  stretched the outgoing pad at the new width for half the animation in
+  Xvfb frame captures, and those edges are instant in the reference app too
+  (doc 17 §2.1). Startup restore switches instantly (animations enable only
+  after restore). Measured after the change: Advanced→Financial spans
+  13 frames, Basic→Conversion ~14 frames, Basic→Advanced 2 frames.
 - **No `unsafe` remains.** The sole `unsafe` block (`std::env::set_var` for
   the `GSK_RENDERER` pin, edition 2024) is replaced by a re-exec with the
   variable preset in the child's environment, before GTK initialization;

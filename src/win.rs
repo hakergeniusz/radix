@@ -146,6 +146,9 @@ pub struct RadixWindow {
     /// True when the previous key was `*`, so `**` inserts `^` (GNOME
     /// keyboard-help shortcut).
     last_star: Cell<bool>,
+    /// Mode-switch stack animations are enabled only after startup restore,
+    /// so relaunching into a persisted mode does not animate.
+    mode_animations: Cell<bool>,
     pub env: RefCell<radix_engine::Env>,
     pub fmt: RefCell<FormatPrefs>,
     pub history: RefCell<Vec<HistoryRow>>,
@@ -331,6 +334,7 @@ impl RadixWindow {
         // ---- Keypads ----
         let keypad_stack = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::None)
+            .transition_duration(200)
             .vexpand(false)
             .margin_top(12)
             .margin_bottom(12)
@@ -358,6 +362,7 @@ impl RadixWindow {
 
         let stack = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::None)
+            .transition_duration(200)
             .vexpand(true)
             .build();
         // The Conversion page's natural width must not inflate the calc
@@ -475,6 +480,7 @@ impl RadixWindow {
             prev_mode: RefCell::new(Mode::Basic),
             history_idx: RefCell::new(None),
             last_star: Cell::new(false),
+            mode_animations: Cell::new(false),
             prg_base_digits: RefCell::new(Vec::new()),
             env: RefCell::new(radix_engine::Env::new()),
             fmt: RefCell::new(FormatPrefs {
@@ -521,6 +527,9 @@ impl RadixWindow {
             });
         }
         crate::persist::restore(&win);
+        // Startup restore above switches instantly; only later, user-driven
+        // mode switches animate.
+        win.mode_animations.set(true);
         win
     }
 
@@ -1215,6 +1224,20 @@ impl RadixWindow {
         // see insert_action_group groups — go through the stored group.
         self.sync_action_state("mode", mode.key().to_variant());
         self.mode_label.set_text(mode.label());
+        // Owner-directed mode-switch animations (2026-12-15; docs/14
+        // follow-up): same-width switches animate (keypad stack slides
+        // carousel-style, calc/conversion stack crossfades), while
+        // width-changing switches stay instant — a stack transition across
+        // a resize would stretch the outgoing pad at the new width for
+        // half the animation, and the reference app also resizes instantly
+        // on those edges (doc 17). Disabled during startup restore via
+        // mode_animations.
+        let animated = self.mode_animations.get() && cur.width() == mode.width();
+        self.stack.set_transition_type(if animated {
+            gtk::StackTransitionType::Crossfade
+        } else {
+            gtk::StackTransitionType::None
+        });
         self.stack
             .set_visible_child_name(if mode == Mode::Conversion { "conversion" } else { "calc" });
         self.bit_area.set_visible(mode == Mode::Programming);
@@ -1227,6 +1250,17 @@ impl RadixWindow {
         // Keyboard; a separate strip below the card in Basic (docs/16 §3).
         self.place_entry(mode);
         if mode != Mode::Conversion {
+            if animated {
+                let rank = |m: Mode| Mode::all().iter().position(|x| *x == m).unwrap_or(0);
+                let transition = if rank(mode) > rank(cur) {
+                    gtk::StackTransitionType::SlideLeftRight
+                } else {
+                    gtk::StackTransitionType::SlideRight
+                };
+                self.keypad_stack.set_transition_type(transition);
+            } else {
+                self.keypad_stack.set_transition_type(gtk::StackTransitionType::None);
+            }
             self.keypad_stack.set_visible_child_name(mode.key());
         }
         let conv = mode == Mode::Conversion;
