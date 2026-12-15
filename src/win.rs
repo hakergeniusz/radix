@@ -1260,10 +1260,18 @@ impl RadixWindow {
         // Keyboard; a separate strip below the card in Basic (docs/16 §3).
         self.place_entry(mode);
         if mode != Mode::Conversion {
+            // A height lock left by an animated switch into Keyboard must
+            // not survive into this switch; the timer below re-locks when
+            // needed. Releasing here also keeps a stale timer from clearing
+            // a lock owned by a newer switch (generation guard there).
+            self.keypad_stack.set_size_request(-1, -1);
             if animated {
                 let rank = |m: Mode| Mode::all().iter().position(|x| *x == m).unwrap_or(0);
+                // SlideLeftRight follows stack-child order, in which the
+                // Keyboard page is inserted first; explicit SlideLeft/
+                // SlideRight keep the direction by mode rank instead.
                 let transition = if rank(mode) > rank(cur) {
-                    gtk::StackTransitionType::SlideLeftRight
+                    gtk::StackTransitionType::SlideLeft
                 } else {
                     gtk::StackTransitionType::SlideRight
                 };
@@ -1288,10 +1296,13 @@ impl RadixWindow {
                 // (generation guard).
                 let w = self.clone();
                 glib::timeout_add_local(std::time::Duration::from_millis(210), move || {
+                    // Both mutations belong to this switch generation: a
+                    // superseded timer must neither hide the stack nor
+                    // release a newer switch's height lock.
                     if w.mode_switch_gen.get() == switch_gen && *w.mode.borrow() == Mode::Keyboard {
                         w.keypad_stack.set_visible(false);
+                        w.keypad_stack.set_size_request(-1, -1);
                     }
-                    w.keypad_stack.set_size_request(-1, -1);
                     glib::ControlFlow::Break
                 });
             }
