@@ -1862,20 +1862,18 @@ pub fn load_css() {
             .title-mode-btn label {{ font-weight: 700; font-size: 15px; }}
             .display-card {{
                 background: {card}; border-radius: 12px;
-                /* drop shadow: the darkened ~12px bands around the card in
-                   the original (2026-11-04 20:1x scans) */
-                box-shadow: 0 2px 12px alpha(black, 0.45);
+                /* No drop shadow: an in-window surface casts none in the
+                   original either — the 0.45-alpha blur read as a dark band
+                   across the middle of the window (owner-directed removal,
+                   2026-12-15; supersedes the sampled-band reading noted in
+                   docs/14's implementation follow-up). */
                 padding: 0;
             }}
-            /* Basic full-bleed: shadow falls below only (none over the
-               headerbar edge in the evidence). */
             .display-card.flush {{
                 border-radius: 0;
-                box-shadow: 0 4px 10px alpha(black, 0.45);
             }}
             .conv-pane {{
                 background: {pane};
-                box-shadow: 0 4px 10px alpha(black, 0.45);
             }}
             .history-list {{ background: transparent; }}
             .history-list.has-rows {{ border-bottom: 1px solid {sep}; }}
@@ -1883,6 +1881,7 @@ pub fn load_css() {
                 background: transparent; border-top: 1px solid {sep};
                 padding: 0;
             }}
+            .history-row {{ transition: background-color 150ms ease-out; }}
             .history-row:hover {{ background: alpha(currentColor, 0.05); }}
             .history-row .echo {{ font-size: 19px; }}
             .history-row .dim {{ color: {dim}; font-size: 14px; }}
@@ -1919,6 +1918,7 @@ pub fn load_css() {
                 background: {inv_bg}; color: {inv_fg};
                 border-radius: 6px; font-size: 14px; padding: 0;
                 min-width: 62px; min-height: 40px;
+                transition: background-color 150ms ease-out, background-image 150ms ease-out;
             }}
             .inverse-toggle:hover {{
                 background-image: linear-gradient(alpha(white,0.06), alpha(white,0.06));
@@ -1929,6 +1929,10 @@ pub fn load_css() {
             .error-message {{ color: {err_fg}; font-size: 12px; }}
             .radix-btn {{
                 background: {btn}; border-radius: 7px; font-size: 15px; padding: 0;
+                /* Match the original's ~150 ms ease-out color ramps on
+                   hover/press/release (measured 60 fps in docs/14 follow-up);
+                   without this the digit :active gradient swapped instantly. */
+                transition: background-color 150ms ease-out, background-image 150ms ease-out;
                 /* no CSS min sizes: every pad button pins its exact size via
                  * width/height-request (hex digits are 36px wide) */
             }}
