@@ -31,6 +31,13 @@
     <id>io.github.hakergeniusz.Radix.desktop</id>
   </provides>
   <releases>
+    <release version="51.0.0-rc.7" date="2026-12-15">
+      <description>
+        <p>Adds mode-switch animations: same-width switches slide or
+        crossfade over 200 ms, while width-changing switches stay instant.
+        Supersedes rc.6.</p>
+      </description>
+    </release>
     <release version="51.0.0-rc.6" date="2026-12-15">
       <description>
         <p>Removes the display-card shadow that banded across the middle of

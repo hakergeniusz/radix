@@ -1,14 +1,14 @@
 # Radix RPM spec — builds from a source archive of this repository. The
-# version fields track the git tag (v51.0.0-rc.6 -> Version 51.0.0~rc6);
+# version fields track the git tag (v51.0.0-rc.7 -> Version 51.0.0~rc7);
 # bump them together with Cargo.toml, debian/changelog and the AUR PKGBUILD.
 Name:           radix
-Version:        51.0.0~rc6
+Version:        51.0.0~rc7
 Release:        1%{?dist}
 Summary:        An independent desktop calculator
 
 License:        MIT
 URL:            https://github.com/hakergeniusz/radix
-Source0:        %{url}/archive/refs/tags/v51.0.0-rc.6/radix-51.0.0-rc.6.tar.gz
+Source0:        %{url}/archive/refs/tags/v51.0.0-rc.7/radix-51.0.0-rc.7.tar.gz
 
 ExclusiveArch:  x86_64 aarch64
 BuildRequires:  rustc >= 1.85
