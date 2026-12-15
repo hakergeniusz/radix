@@ -31,6 +31,13 @@
     <id>io.github.hakergeniusz.Radix.desktop</id>
   </provides>
   <releases>
+    <release version="51.0.0-rc.6" date="2026-12-15">
+      <description>
+        <p>Removes the display-card shadow that banded across the middle of
+        the window, clones the reference calculator's button and popover
+        animations, and drops the codebase's only unsafe block.</p>
+      </description>
+    </release>
     <release version="51.0.0-rc.5" date="2026-11-27">
       <description>
         <p>Wires the GNOME Calculator features documented in the official help:
