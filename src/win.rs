@@ -146,6 +146,12 @@ pub struct RadixWindow {
     /// True when the previous key was `*`, so `**` inserts `^` (GNOME
     /// keyboard-help shortcut).
     last_star: Cell<bool>,
+    /// Mode-switch stack animations are enabled only after startup restore,
+    /// so relaunching into a persisted mode does not animate.
+    mode_animations: Cell<bool>,
+    /// Monotonic mode-switch counter; stale deferred keypad hides (see
+    /// set_mode) check it so a rapid re-switch is not clobbered.
+    mode_switch_gen: Cell<u64>,
     pub env: RefCell<radix_engine::Env>,
     pub fmt: RefCell<FormatPrefs>,
     pub history: RefCell<Vec<HistoryRow>>,
@@ -331,6 +337,7 @@ impl RadixWindow {
         // ---- Keypads ----
         let keypad_stack = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::None)
+            .transition_duration(200)
             .vexpand(false)
             .margin_top(12)
             .margin_bottom(12)
@@ -358,6 +365,7 @@ impl RadixWindow {
 
         let stack = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::None)
+            .transition_duration(200)
             .vexpand(true)
             .build();
         // The Conversion page's natural width must not inflate the calc
@@ -475,6 +483,8 @@ impl RadixWindow {
             prev_mode: RefCell::new(Mode::Basic),
             history_idx: RefCell::new(None),
             last_star: Cell::new(false),
+            mode_animations: Cell::new(false),
+            mode_switch_gen: Cell::new(0),
             prg_base_digits: RefCell::new(Vec::new()),
             env: RefCell::new(radix_engine::Env::new()),
             fmt: RefCell::new(FormatPrefs {
@@ -504,7 +514,7 @@ impl RadixWindow {
         // The Stack's visible child defaults to the first-added (empty
         // keyboard placeholder); select the actual initial-mode pad.
         win.keypad_stack.set_visible_child_name(win.mode.borrow().key());
-        win.apply_mode_chrome(*win.mode.borrow());
+        win.apply_mode_chrome(*win.mode.borrow(), false);
         win.wire_actions(app);
         win.wire_entry_keys();
         win.wire_buttons();
@@ -521,6 +531,9 @@ impl RadixWindow {
             });
         }
         crate::persist::restore(&win);
+        // Startup restore above switches instantly; only later, user-driven
+        // mode switches animate.
+        win.mode_animations.set(true);
         win
     }
 
@@ -1165,7 +1178,7 @@ impl RadixWindow {
     /// Mode-dependent chrome: full-bleed display in Basic, keypad stack
     /// hidden in Keyboard, scroll reset, radix line. Also called once at
     /// startup (set_mode early-returns when the mode is unchanged).
-    fn apply_mode_chrome(self: &Rc<Self>, mode: Mode) {
+    fn apply_mode_chrome(self: &Rc<Self>, mode: Mode, keep_keypad_visible: bool) {
         // Basic renders the display full-bleed: rows and separators run
         // edge-to-edge, no card inset and no radius (2026-11-04 20:16 batch).
         let flush = mode == Mode::Basic;
@@ -1177,8 +1190,12 @@ impl RadixWindow {
             self.display_card.add_css_class("flush");
         }
         // Keyboard mode has no keypad area: the history card extends to
-        // 12px from the window bottom (2026-11-04 20:17:31).
-        self.keypad_stack.set_visible(mode != Mode::Keyboard);
+        // 12px from the window bottom (2026-11-04 20:17:31). With an
+        // animated switch into Keyboard the stack stays mapped until its
+        // slide finishes (set_mode hides it on a guarded timer); GTK needs
+        // a mapped stack to run the transition at all.
+        self.keypad_stack
+            .set_visible(mode != Mode::Keyboard || keep_keypad_visible);
         // A mode switch resets the history scroll to its top (the original's
         // Programming pad shows the oldest rows with the newest clipped —
         // 2026-11-04 20:17:09); row appends still scroll to the bottom.
@@ -1210,15 +1227,31 @@ impl RadixWindow {
             *self.prev_mode.borrow_mut() = cur;
         }
         *self.mode.borrow_mut() = mode;
+        let switch_gen = self.mode_switch_gen.get() + 1;
+        self.mode_switch_gen.set(switch_gen);
         // Programmatic switches (Currency Conversion button) must move the
         // mode-menu radio along with the title. window.lookup_action cannot
         // see insert_action_group groups — go through the stored group.
         self.sync_action_state("mode", mode.key().to_variant());
         self.mode_label.set_text(mode.label());
+        // Owner-directed mode-switch animations (2026-12-15; docs/14
+        // follow-up): same-width switches animate (keypad stack slides
+        // carousel-style, calc/conversion stack crossfades), while
+        // width-changing switches stay instant — a stack transition across
+        // a resize would stretch the outgoing pad at the new width for
+        // half the animation, and the reference app also resizes instantly
+        // on those edges (doc 17). Disabled during startup restore via
+        // mode_animations.
+        let animated = self.mode_animations.get() && cur.width() == mode.width();
+        self.stack.set_transition_type(if animated {
+            gtk::StackTransitionType::Crossfade
+        } else {
+            gtk::StackTransitionType::None
+        });
         self.stack
             .set_visible_child_name(if mode == Mode::Conversion { "conversion" } else { "calc" });
         self.bit_area.set_visible(mode == Mode::Programming);
-        self.apply_mode_chrome(mode);
+        self.apply_mode_chrome(mode, animated && mode == Mode::Keyboard);
         if mode == Mode::Programming {
             // Initial digit dimming + bit panel state for the current base.
             self.update_programming();
@@ -1227,7 +1260,52 @@ impl RadixWindow {
         // Keyboard; a separate strip below the card in Basic (docs/16 §3).
         self.place_entry(mode);
         if mode != Mode::Conversion {
+            // A height lock left by an animated switch into Keyboard must
+            // not survive into this switch; the timer below re-locks when
+            // needed. Releasing here also keeps a stale timer from clearing
+            // a lock owned by a newer switch (generation guard there).
+            self.keypad_stack.set_size_request(-1, -1);
+            if animated {
+                let rank = |m: Mode| Mode::all().iter().position(|x| *x == m).unwrap_or(0);
+                // SlideLeftRight follows stack-child order, in which the
+                // Keyboard page is inserted first; explicit SlideLeft/
+                // SlideRight keep the direction by mode rank instead.
+                let transition = if rank(mode) > rank(cur) {
+                    gtk::StackTransitionType::SlideLeft
+                } else {
+                    gtk::StackTransitionType::SlideRight
+                };
+                self.keypad_stack.set_transition_type(transition);
+            } else {
+                self.keypad_stack.set_transition_type(gtk::StackTransitionType::None);
+            }
+            if animated && mode == Mode::Keyboard {
+                // Lock the stack height at the outgoing pad's height: with
+                // vhomogeneous off the stack would otherwise collapse to
+                // the empty Keyboard page instantly, clipping the slide.
+                let h = self.keypad_stack.height();
+                if h > 0 {
+                    self.keypad_stack.set_size_request(-1, h);
+                }
+            }
             self.keypad_stack.set_visible_child_name(mode.key());
+            if animated && mode == Mode::Keyboard {
+                // The slide runs on the still-mapped, height-locked stack;
+                // hide it and release the lock when the 200 ms transition
+                // ends, unless a newer switch superseded this one
+                // (generation guard).
+                let w = self.clone();
+                glib::timeout_add_local(std::time::Duration::from_millis(210), move || {
+                    // Both mutations belong to this switch generation: a
+                    // superseded timer must neither hide the stack nor
+                    // release a newer switch's height lock.
+                    if w.mode_switch_gen.get() == switch_gen && *w.mode.borrow() == Mode::Keyboard {
+                        w.keypad_stack.set_visible(false);
+                        w.keypad_stack.set_size_request(-1, -1);
+                    }
+                    glib::ControlFlow::Break
+                });
+            }
         }
         let conv = mode == Mode::Conversion;
         self.undo_btn.set_visible(!conv);
