@@ -128,7 +128,12 @@ like the section above; the original investigation rows are unchanged.
   stretched the outgoing pad at the new width for half the animation in
   Xvfb frame captures, and those edges are instant in the reference app too
   (doc 17 §2.1). Startup restore switches instantly (animations enable only
-  after restore). Measured after the change: Advanced→Financial spans
+  after restore). Switching into Keyboard keeps the keypad stack mapped
+  with its height locked at the outgoing pad's until the slide finishes,
+  then hides it under a switch-generation guard (CodeRabbit finding on
+  PR #15: GTK runs no transition on an unmapped stack, and an unlocked
+  stack collapses to the empty page instantly). Measured after the change:
+  Advanced→Keyboard spans 14 frames, Advanced→Financial spans
   13 frames, Basic→Conversion ~14 frames, Basic→Advanced 2 frames.
 - **No `unsafe` remains.** The sole `unsafe` block (`std::env::set_var` for
   the `GSK_RENDERER` pin, edition 2024) is replaced by a re-exec with the
