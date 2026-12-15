@@ -1,3 +1,14 @@
+radix (51.0.0~rc7-1) unstable; urgency=medium
+
+  * Animate same-width mode switches: the keypad stack slides between the
+    wide pads and the calc/conversion stack crossfades (200 ms), while
+    width-changing switches stay instant. Switching into Keyboard keeps
+    the keypad mapped and height-locked until its slide finishes.
+  * Supersedes rc.6, which shipped the shadow removal and button/popover
+    animations only.
+
+ -- hakergeniusz <radix@users.noreply.github.com>  Tue, 15 Dec 2026 20:15:00 +0000
+
 radix (51.0.0~rc6-1) unstable; urgency=medium
 
   * Remove the display-card and conversion-pane drop shadows, whose blur
