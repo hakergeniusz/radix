@@ -79,3 +79,45 @@ The following items were subsequently implemented from *official GNOME help*
 - **New (official help, "Using the Keyboard")**: typing `**` inserts `^`.
 - **New (official help, "Variables and Constants")**: the documented glyphs
   `c₀`, Cyrillic `е` and `Nᴀ` now parse, alongside the legacy ASCII aliases.
+
+## Implementation follow-up (2026-12-15): display shadow and animations
+
+Owner-directed visual fix plus an animation pass, measured against the
+installed reference app (51.1) in a fresh Xvfb session at 60 fps (same rig
+family as doc 17; light and dark themes both sampled). Process-facing record
+like the section above; the original investigation rows are unchanged.
+
+- **Display-card shadow removed.** `.display-card` (both variants) and
+  `.conv-pane` no longer carry a `box-shadow`. The flush Basic card's
+  `0 4px 10px alpha(black, 0.45)` blur rendered as a dark gradient band
+  across the middle of the window between the entry strip and the keypad;
+  the reference app's display area ends at a hairline with no such band.
+  This supersedes the "darkened ~12px bands" reading in doc 11 §3's palette
+  notes, which the scan had attributed to the original.
+- **Button state transitions (~150 ms ease-out).** In the reference app a
+  digit button's background eases over ~9–10 frames at 60 fps on hover
+  (210→200), press (→180) and release (→200). Radix already eased hover and
+  release, but the digit/equals `:active` gradients swapped in one frame
+  (88→68); `.radix-btn`, `.inverse-toggle` and `.history-row` now carry an
+  explicit `background-color/background-image 150ms ease-out` transition,
+  and the press ramp measures multi-frame like the original's.
+- **Picker popover page slides (200 ms).** Drilling from a category to its
+  function/constant list slides the new page in from the right over
+  ~11 frames in the reference app; the back row slides back. Radix's
+  f(x)/x popover stacks now use `SlideLeftRight`/`SlideRight` at 200 ms for
+  drill/back, while search-driven switches stay instant. (Visual frames:
+  both apps' drill sequences were compared frame-by-frame in Xvfb.)
+- **Already matching, verified unchanged:** mode switches are instant in
+  both (doc 17 §2.1 — stacks stay `None`); evaluation/history insertion is
+  a single-frame change in both; menus/popovers appear in one frame in
+  both; Preferences/About present as bottom-sheet AdwDialog slides in both
+  (same stock libadwaita); the header focus-ring fade is stock GTK in both.
+- **Not cloned:** the reference app's paged keypad carousel below ~700 px
+  window width (leftward/rightward page slides). At the default wide
+  widths it shows the single full grid of doc 16 §2, which Radix keeps; the
+  below-700 carousel would contradict that layout, so only the in-widget
+  animations above were cloned.
+- **No `unsafe` remains.** The sole `unsafe` block (`std::env::set_var` for
+  the `GSK_RENDERER` pin, edition 2024) is replaced by a re-exec with the
+  variable preset in the child's environment, before GTK initialization;
+  `--version` and GUI launches are unaffected.

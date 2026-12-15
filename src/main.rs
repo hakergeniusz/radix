@@ -23,12 +23,22 @@ fn main() -> glib::ExitCode {
     // Under headless Xvfb the llvmpipe path of the OLD GL renderer drew
     // nothing; NGL fixed it. GTK >= 4.20 renamed NGL to "gl" (and made it
     // the default), so pin the correct name per runtime version (an
-    // externally-set GSK_RENDERER still wins).
+    // externally-set GSK_RENDERER still wins). Edition 2024 makes
+    // std::env::set_var unsafe, so pin by re-execing with the variable
+    // already in the new process's environment — before GTK initializes,
+    // with no unsafe code. exec returns only on failure, in which case we
+    // fall through and run unpinned.
     if std::env::var_os("GSK_RENDERER").is_none() {
-        // Safe: this runs before any thread spawns.
         let renamed =
             gtk::major_version() > 4 || (gtk::major_version() == 4 && gtk::minor_version() >= 20);
-        unsafe { std::env::set_var("GSK_RENDERER", if renamed { "gl" } else { "ngl" }) };
+        #[cfg(unix)]
+        if let Ok(exe) = std::env::current_exe() {
+            use std::os::unix::process::CommandExt;
+            let mut cmd = std::process::Command::new(exe);
+            cmd.args(std::env::args_os().skip(1))
+                .env("GSK_RENDERER", if renamed { "gl" } else { "ngl" });
+            let _ = cmd.exec();
+        }
     }
     let app = adw::Application::builder()
         .application_id(APP_ID)

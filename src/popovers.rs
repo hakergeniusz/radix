@@ -41,6 +41,24 @@ fn menu_list() -> gtk::ListBox {
     gtk::ListBox::builder().css_classes(["fx-menu"]).build()
 }
 
+/// Page switches inside the picker popovers slide like the original's
+/// navigation push/pop (~200 ms; measured 60 fps in docs/14 follow-up).
+/// Search-driven switches stay instant, as typing must not animate.
+fn slide_forward(stack: &gtk::Stack, name: &str) {
+    stack.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
+    stack.set_visible_child_name(name);
+}
+
+fn slide_back(stack: &gtk::Stack, name: &str) {
+    stack.set_transition_type(gtk::StackTransitionType::SlideRight);
+    stack.set_visible_child_name(name);
+}
+
+fn show_instant(stack: &gtk::Stack, name: &str) {
+    stack.set_transition_type(gtk::StackTransitionType::None);
+    stack.set_visible_child_name(name);
+}
+
 fn scrolled(list: &gtk::ListBox) -> gtk::ScrolledWindow {
     gtk::ScrolledWindow::builder()
         .child(list)
@@ -69,6 +87,7 @@ pub fn build_fx(w: &Rc<RadixWindow>) -> gtk::Popover {
         .build();
 
     let stack = gtk::Stack::builder().vexpand(true).build();
+    stack.set_transition_duration(200);
     let cat_list = menu_list();
     let fn_list = menu_list();
 
@@ -134,7 +153,7 @@ pub fn build_fx(w: &Rc<RadixWindow>) -> gtk::Popover {
                 return;
             }
             in_results.set(false);
-            stack.set_visible_child_name("fns");
+            slide_forward(&stack, "fns");
         });
     }
 
@@ -151,7 +170,7 @@ pub fn build_fx(w: &Rc<RadixWindow>) -> gtk::Popover {
                 return;
             }
             if !in_results.get() && idx == 0 {
-                stack.set_visible_child_name("cats");
+                slide_back(&stack, "cats");
                 return;
             }
             let base = if in_results.get() { 0 } else { 1 };
@@ -187,7 +206,7 @@ pub fn build_fx(w: &Rc<RadixWindow>) -> gtk::Popover {
             payloads.borrow_mut().clear();
             if q.is_empty() {
                 in_results.set(false);
-                stack.set_visible_child_name("cats");
+                show_instant(&stack, "cats");
                 return;
             }
             for cat in function_catalog() {
@@ -201,7 +220,7 @@ pub fn build_fx(w: &Rc<RadixWindow>) -> gtk::Popover {
                 }
             }
             in_results.set(true);
-            stack.set_visible_child_name("fns");
+            show_instant(&stack, "fns");
             let _ = (&entry2, &popover2);
         });
     }
@@ -324,6 +343,7 @@ pub fn build_variables(w: &Rc<RadixWindow>) -> gtk::Popover {
         .build();
 
     let stack = gtk::Stack::builder().vexpand(true).build();
+    stack.set_transition_duration(200);
     let main_list = menu_list();
     let const_list = menu_list();
 
@@ -392,7 +412,7 @@ pub fn build_variables(w: &Rc<RadixWindow>) -> gtk::Popover {
                 };
                 const_list2.append(&menu_row(&label, false));
             }
-            stack2.set_visible_child_name("consts");
+            slide_forward(&stack2, "consts");
         });
     }
 
@@ -429,7 +449,7 @@ pub fn build_variables(w: &Rc<RadixWindow>) -> gtk::Popover {
                 return;
             }
             if idx == 0 {
-                stack3.set_visible_child_name("main");
+                slide_back(&stack3, "main");
                 return;
             }
             // Flat scan of all constants matches the appended order.
