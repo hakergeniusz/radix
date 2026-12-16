@@ -1237,13 +1237,16 @@ impl RadixWindow {
         // Owner-directed mode-switch animations (2026-12-15; docs/14
         // follow-up): same-width switches animate (keypad stack slides
         // carousel-style, calc/conversion stack crossfades), while
-        // width-changing switches stay instant — a stack transition across
-        // a resize would stretch the outgoing pad at the new width for
-        // half the animation, and the reference app also resizes instantly
-        // on those edges (doc 17). Disabled during startup restore via
-        // mode_animations.
-        let animated = self.mode_animations.get() && cur.width() == mode.width();
-        self.stack.set_transition_type(if animated {
+        // width-changing switches used to stay instant; the owner reported
+        // they still felt unanimated (2026-12-16). Those edges switch
+        // instantly and fade the whole stack in at the final geometry
+        // (below): a crossfade across the resize stretches the outgoing
+        // pad, and a tick-driven width morph cannot work because the
+        // window follows the new pad's natural width immediately.
+        // Disabled during startup restore via mode_animations.
+        let animated = self.mode_animations.get();
+        let width_change = cur.width() != mode.width();
+        self.stack.set_transition_type(if animated && !width_change {
             gtk::StackTransitionType::Crossfade
         } else {
             gtk::StackTransitionType::None
@@ -1265,7 +1268,7 @@ impl RadixWindow {
             // needed. Releasing here also keeps a stale timer from clearing
             // a lock owned by a newer switch (generation guard there).
             self.keypad_stack.set_size_request(-1, -1);
-            if animated {
+            if animated && !width_change {
                 let rank = |m: Mode| Mode::all().iter().position(|x| *x == m).unwrap_or(0);
                 // SlideLeftRight follows stack-child order, in which the
                 // Keyboard page is inserted first; explicit SlideLeft/
@@ -1316,6 +1319,29 @@ impl RadixWindow {
             &self.primary_menu
         }));
         self.window.set_default_size(mode.width(), DEFAULT_H);
+        if animated && width_change {
+            // Fade the stack in at the final geometry over 200 ms
+            // (ease-out cubic), generation-guarded: a rapid re-switch
+            // stops this tick and owns the opacity from there.
+            self.stack.set_opacity(0.0);
+            let w = self.clone();
+            let start = std::time::Instant::now();
+            glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+                if w.mode_switch_gen.get() != switch_gen {
+                    return glib::ControlFlow::Break;
+                }
+                let t = (start.elapsed().as_millis() as f64 / 200.0).min(1.0);
+                if t >= 1.0 {
+                    w.stack.set_opacity(1.0);
+                    return glib::ControlFlow::Break;
+                }
+                let eased = 1.0 - (1.0 - t).powi(3);
+                w.stack.set_opacity(eased);
+                glib::ControlFlow::Continue
+            });
+        } else {
+            self.stack.set_opacity(1.0);
+        }
     }
 
     /// Entry placement per the 2026-11-04 18:5x evidence batch: the entry
