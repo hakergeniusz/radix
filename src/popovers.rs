@@ -17,6 +17,8 @@ use adw::prelude::*;
 use crate::win::RadixWindow;
 use radix_engine::{constant_catalog, function_catalog};
 
+use crate::i18n::tr;
+
 /// One padded menu row: label (+ optional end chevron / suffix widget).
 fn menu_row(label: &str, chevron: bool) -> gtk::ListBoxRow {
     let row_box = gtk::Box::builder()
@@ -103,7 +105,7 @@ pub fn build_fx(w: &Rc<RadixWindow>) -> gtk::Popover {
         cat_list.append(&row);
     }
     let defined_idx = function_catalog().len() as i32;
-    cat_list.append(&menu_row("Defined", true));
+    cat_list.append(&menu_row(tr("Defined"), true));
     {
         let stack = stack.clone();
         let fn_list = fn_list.clone();
@@ -121,12 +123,12 @@ pub fn build_fx(w: &Rc<RadixWindow>) -> gtk::Popover {
             }
             payloads.borrow_mut().clear();
             if idx == defined_idx {
-                fn_list.append(&back_row("Defined"));
+                fn_list.append(&back_row(tr("Defined")));
                 let env = w.env.borrow();
                 let mut defs: Vec<_> = env.functions.values().collect();
                 defs.sort_by(|a, b| a.name.cmp(&b.name));
                 if defs.is_empty() {
-                    let row = menu_row("No functions defined", false);
+                    let row = menu_row(tr("No functions defined"), false);
                     row.set_sensitive(false);
                     fn_list.append(&row);
                 }
@@ -189,7 +191,7 @@ pub fn build_fx(w: &Rc<RadixWindow>) -> gtk::Popover {
 
     // Search field BELOW the list (evidence 17:11:45); results replace the
     // submenu with plain typed names (evidence 17:12:45).
-    let search = gtk::SearchEntry::builder().placeholder_text("Function name").build();
+    let search = gtk::SearchEntry::builder().placeholder_text(tr("Function name")).build();
     vbox.append(&search);
     {
         let stack = stack.clone();
@@ -238,7 +240,7 @@ pub fn build_fx(w: &Rc<RadixWindow>) -> gtk::Popover {
         .text("f")
         .width_request(72)
         .build();
-    name_field.set_tooltip_text(Some("Function name"));
+    name_field.set_tooltip_text(Some(tr("Function name")));
     builder_row.append(&name_field);
 
     let arg_count = gtk::Label::new(Some("1"));
@@ -270,12 +272,12 @@ pub fn build_fx(w: &Rc<RadixWindow>) -> gtk::Popover {
     }
     for b in [&minus, &plus] {
         b.add_css_class("flat");
-        b.set_tooltip_text(Some("Number of arguments"));
+        b.set_tooltip_text(Some(tr("Number of arguments")));
         pager.append(b);
     }
     let add = gtk::Button::from_icon_name("list-add-symbolic");
     add.add_css_class("flat");
-    add.set_tooltip_text(Some("Insert function definition template"));
+    add.set_tooltip_text(Some(tr("Insert function definition template")));
     {
         let (entry, popover, count, name_field) =
             (entry.clone(), popover.clone(), count.clone(), name_field.clone());
@@ -380,7 +382,7 @@ pub fn build_variables(w: &Rc<RadixWindow>) -> gtk::Popover {
     let var_section_map = var_section.clone();
 
     // Constants section header + categories with chevrons.
-    main_list.append(&section_header("Constants"));
+    main_list.append(&section_header(tr("Constants")));
     for cat in constant_catalog() {
         main_list.append(&menu_row(cat.name, true));
     }
@@ -404,7 +406,7 @@ pub fn build_variables(w: &Rc<RadixWindow>) -> gtk::Popover {
             while let Some(c) = const_list2.first_child() {
                 const_list2.remove(&c);
             }
-            const_list2.append(&back_row("Variables"));
+            const_list2.append(&back_row(tr("Variables")));
             for c in cat.constants {
                 let label = match c.typed_name {
                     Some(t) => format!("{} ({})", c.name, t),
@@ -565,7 +567,7 @@ pub fn build_variables(w: &Rc<RadixWindow>) -> gtk::Popover {
         .orientation(gtk::Orientation::Horizontal)
         .spacing(6)
         .build();
-    let name_field = gtk::Entry::builder().placeholder_text("Variable name").build();
+    let name_field = gtk::Entry::builder().placeholder_text(tr("Variable name")).build();
     let assign_btn = gtk::Button::from_icon_name("go-down-symbolic");
     assign_btn.add_css_class("flat");
     {

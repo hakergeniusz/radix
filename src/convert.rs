@@ -14,6 +14,9 @@ use crate::keypads;
 
 use radix_engine::{parse_value_text, render_in_base, Base};
 
+use crate::i18n::tr;
+use crate::trf;
+
 /// The conversion pane's state and widgets. Positions are fixed (top/bottom);
 /// roles (source/target) move per docs/06 §2.
 pub struct ConversionPane {
@@ -271,7 +274,7 @@ impl ConversionPane {
     fn build_unit_popover(self: &Rc<Self>, row_idx: usize) {
         let popover = gtk::Popover::new();
         let search = gtk::SearchEntry::builder()
-            .placeholder_text("Search...")
+            .placeholder_text(tr("Search..."))
             .build();
         let list = gtk::ListBox::builder().css_classes(["boxed-list"]).build();
         let scroll = gtk::ScrolledWindow::builder()
@@ -599,10 +602,10 @@ impl ConversionPane {
             if cat == Category::Temperature {
                 slot.connect_clicked(move |_| pane.toggle_sign());
             } else if cat == Category::Currency {
-                slot.set_tooltip_text(Some("Exchange Rate Details"));
+                slot.set_tooltip_text(Some(tr("Exchange Rate Details")));
                 slot.connect_clicked(move |_| pane.open_rates_dialog());
             } else if cat == Category::Angle {
-                slot.set_tooltip_text(Some("Degrees, minutes, seconds"));
+                slot.set_tooltip_text(Some(tr("Degrees, minutes, seconds")));
                 slot.connect_clicked(move |_| pane.insert_dms_glyph());
             }
         }
@@ -770,7 +773,7 @@ impl ConversionPane {
     /// Refresh Rates button closes the dialog.
     pub fn open_rates_dialog(self: &Rc<Self>) {
         let dialog = adw::Dialog::builder()
-            .title("Exchange Rate Details")
+            .title(tr("Exchange Rate Details"))
             .content_width(330)
             .build();
         let vbox = gtk::Box::builder()
@@ -802,13 +805,13 @@ impl ConversionPane {
                 rates.as_ref().map(|r| r.updated_unix).unwrap_or(0)
             };
             let date = if updated == 0 {
-                "Updated: bundled snapshot".to_string()
+                tr("Updated: bundled snapshot").to_string()
             } else {
-                format!("Updated {}", unix_to_date(updated))
+                trf!("Updated {}", unix_to_date(updated))
             };
             let updated_lbl = gtk::Label::builder().label(&date).xalign(0.0).build();
             let source_lbl = gtk::Label::builder()
-                .label(format!("Source {}", currency::PROVIDER_LABEL))
+                .label(trf!("Source {}", currency::PROVIDER_LABEL))
                 .xalign(0.0)
                 .css_classes(["dim-label"])
                 .wrap(true)
@@ -818,7 +821,7 @@ impl ConversionPane {
             card.append(&source_lbl);
             vbox.append(&card);
         }
-        let refresh = gtk::Button::with_label("Refresh Rates");
+        let refresh = gtk::Button::with_label(tr("Refresh Rates"));
         refresh.add_css_class("suggested-action");
         vbox.append(&refresh);
         dialog.set_child(Some(&vbox));

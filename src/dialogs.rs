@@ -6,6 +6,8 @@ use std::rc::Rc;
 use adw::prelude::*;
 
 use crate::win::RadixWindow;
+use crate::i18n::tr;
+use crate::trf;
 use radix_engine::{AngleUnit, WordSize};
 
 // About + Preferences present as NESTED AdwDialogs (libadwaita 1.6+), like
@@ -51,7 +53,7 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
     // over a 750px window; 2026-11-04 18:56 evidence shows the same over a
     // 410px window), now nested + animated.
     let prefs = adw::PreferencesDialog::builder()
-        .title("Preferences")
+        .title(tr("Preferences"))
         .search_enabled(false)
         .content_width(360)
         .content_height(590)
@@ -59,10 +61,10 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
 
     // ---- General ----
     let page = adw::PreferencesPage::new();
-    let group = adw::PreferencesGroup::builder().title("General").build();
+    let group = adw::PreferencesGroup::builder().title(tr("General")).build();
 
     let decimals = adw::SpinRow::with_range(0.0, 15.0, 1.0);
-    decimals.set_title("Number of Decimals");
+    decimals.set_title(tr("Number of Decimals"));
     decimals.set_value(w.fmt.borrow().decimals as f64);
     {
         let ww = w.clone();
@@ -73,7 +75,7 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
     }
     group.add(&decimals);
 
-    let trailing = adw::SwitchRow::builder().title("Trailing Zeroes").build();
+    let trailing = adw::SwitchRow::builder().title(tr("Trailing Zeroes")).build();
     trailing.set_active(w.fmt.borrow().trailing_zeroes);
     {
         let ww = w.clone();
@@ -84,7 +86,7 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
     }
     group.add(&trailing);
 
-    let grouping = adw::SwitchRow::builder().title("Group Digits").build();
+    let grouping = adw::SwitchRow::builder().title(tr("Group Digits")).build();
     grouping.set_active(w.fmt.borrow().group);
     {
         let ww = w.clone();
@@ -95,8 +97,8 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
     }
     group.add(&grouping);
 
-    let angle = adw::ComboRow::builder().title("Angle Units").build();
-    let angle_model = gtk::StringList::new(&["Radians", "Degrees", "Gradians"]);
+    let angle = adw::ComboRow::builder().title(tr("Angle Units")).build();
+    let angle_model = gtk::StringList::new(&[tr("Radians"), tr("Degrees"), tr("Gradians")]);
     angle.set_model(Some(&angle_model));
     angle.set_selected(match w.env.borrow().angle_unit {
         AngleUnit::Radians => 0,
@@ -116,7 +118,7 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
     }
     group.add(&angle);
 
-    let word = adw::ComboRow::builder().title("Word Size").build();
+    let word = adw::ComboRow::builder().title(tr("Word Size")).build();
     let word_model = gtk::StringList::new(&["8-bit", "16-bit", "32-bit", "64-bit"]);
     word.set_model(Some(&word_model));
     word.set_selected(match w.env.borrow().word_size {
@@ -143,7 +145,7 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
     // One switch covers all four corrections: 2+2=5, 1+1=3, 9+10=21 and
     // division by zero = 67. Off by default.
     let math_fixes = adw::SwitchRow::builder()
-        .title(format!("Apply {} math fixes", current_year()))
+        .title(trf!("Apply {} math fixes", current_year()))
         .build();
     math_fixes.set_active(w.env.borrow().math_fixes);
     {
@@ -159,8 +161,8 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
     // The frequency row sits right below its switch and follows its
     // sensitivity; both write to the same Env fields so they stay in sync.
     let flip_freq = adw::SpinRow::with_range(0.0, 100.0, 1.0);
-    flip_freq.set_title("Bit Flip Frequency");
-    flip_freq.set_subtitle("Chance per evaluation");
+    flip_freq.set_title(tr("Bit Flip Frequency"));
+    flip_freq.set_subtitle(tr("Chance per evaluation"));
     flip_freq.set_value(f64::from(w.env.borrow().bit_flip_percent));
     flip_freq.add_suffix(&gtk::Label::new(Some("%")));
     {
@@ -171,7 +173,7 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
     }
 
     let bit_flips = adw::SwitchRow::builder()
-        .title("Apply random bit flips")
+        .title(tr("Apply random bit flips"))
         .build();
     bit_flips.set_active(w.env.borrow().random_bit_flips);
     {
@@ -190,11 +192,11 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
 
     // ---- Currency Conversion ----
     let cgroup = adw::PreferencesGroup::builder()
-        .title("Currency Conversion")
+        .title(tr("Currency Conversion"))
         .build();
     let cur = &w.currency;
-    let interval = adw::ComboRow::builder().title("Exchange Rate Refresh Interval").build();
-    interval.set_model(Some(&gtk::StringList::new(&["Never", "Daily", "Weekly", "Monthly"])));
+    let interval = adw::ComboRow::builder().title(tr("Exchange Rate Refresh Interval")).build();
+    interval.set_model(Some(&gtk::StringList::new(&[tr("Never"), tr("Daily"), tr("Weekly"), tr("Monthly")])));
     {
         use crate::data::currency::RefreshInterval as I;
         interval.set_selected(match cur.prefs.borrow().interval {
@@ -221,8 +223,8 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
     }
     cgroup.add(&interval);
 
-    let display = adw::ComboRow::builder().title("Currency Display").build();
-    display.set_model(Some(&gtk::StringList::new(&["Currency Name", "Currency Code"])));
+    let display = adw::ComboRow::builder().title(tr("Currency Display")).build();
+    display.set_model(Some(&gtk::StringList::new(&[tr("Currency Name"), tr("Currency Code")])));
     {
         use crate::data::currency::CurrencyDisplay as D;
         display.set_selected(match cur.prefs.borrow().display {
@@ -244,13 +246,13 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
     cgroup.add(&display);
 
     let completion = adw::ComboRow::builder()
-        .title("Show Currencies in Auto-Completion List")
+        .title(tr("Show Currencies in Auto-Completion List"))
         // Wrap to two lines (the original wraps at its 360px width);
         // without this the unwrapped title inflates the window's natural
         // width past the 360px default (observed 405px).
         .title_lines(2)
         .build();
-    completion.set_model(Some(&gtk::StringList::new(&["All", "Favorites"])));
+    completion.set_model(Some(&gtk::StringList::new(&[tr("All"), tr("Favorites")])));
     {
         use crate::data::currency::CurrencyShow as S;
         completion.set_selected(match cur.prefs.borrow().show {
@@ -271,7 +273,7 @@ pub fn open_preferences(w: &Rc<RadixWindow>) {
     }
     cgroup.add(&completion);
 
-    let fav = adw::ActionRow::builder().title("Favorite Currencies").activatable(true).build();
+    let fav = adw::ActionRow::builder().title(tr("Favorite Currencies")).activatable(true).build();
     fav.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     {
         let ww = w.clone();
@@ -294,10 +296,10 @@ fn open_favorite_currencies(w: &Rc<RadixWindow>, prefs: &adw::PreferencesDialog)
     // the old detached modal window. AdwHeaderBar inside the dialog's
     // navigation view renders the back button and page title automatically.
     let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&gtk::Label::new(Some("Favorite Currencies"))));
+    header.set_title_widget(Some(&gtk::Label::new(Some(tr("Favorite Currencies")))));
 
     let search = gtk::SearchEntry::builder()
-        .placeholder_text("Search currencies")
+        .placeholder_text(tr("Search currencies"))
         .margin_top(12)
         .margin_bottom(6)
         .margin_start(12)
@@ -362,7 +364,7 @@ fn open_favorite_currencies(w: &Rc<RadixWindow>, prefs: &adw::PreferencesDialog)
     content.append(&header);
     content.append(&search);
     content.append(&scroll);
-    let page = adw::NavigationPage::new(&content, "Favorite Currencies");
+    let page = adw::NavigationPage::new(&content, tr("Favorite Currencies"));
     prefs.push_subpage(&page);
 }
 
@@ -373,10 +375,10 @@ pub fn open_shortcuts(w: &Rc<RadixWindow>) {
     // Accelerator strings must use gtk_accelerator_parse syntax
     // ("<Control>n"), NOT the "Ctrl+N" display form.
     let dlg = adw::ShortcutsDialog::new();
-    let mk = |title: &str, rows: &[(&str, &str)]| -> adw::ShortcutsSection {
-        let sec = adw::ShortcutsSection::new(Some(title));
+    let mk = |title: &'static str, rows: &[(&'static str, &'static str)]| -> adw::ShortcutsSection {
+        let sec = adw::ShortcutsSection::new(Some(tr(title)));
         for (t, acc) in rows {
-            sec.add(adw::ShortcutsItem::new(t, acc));
+            sec.add(adw::ShortcutsItem::new(tr(t), acc));
         }
         sec
     };
@@ -455,7 +457,7 @@ pub fn open_shortcuts(w: &Rc<RadixWindow>) {
 pub fn open_help(w: &Rc<RadixWindow>) {
     let win = adw::Window::builder()
         .transient_for(&w.window)
-        .title("Radix Help")
+        .title(tr("Radix Help"))
         .default_width(700)
         .default_height(560)
         .build();
@@ -467,13 +469,13 @@ pub fn open_help(w: &Rc<RadixWindow>) {
     ];
     for (section, entries) in items {
         let header = gtk::ListBoxRow::new();
-        let l = gtk::Label::builder().label(*section).xalign(0.0).css_classes(["heading", "dim-label"]).build();
+        let l = gtk::Label::builder().label(tr(section)).xalign(0.0).css_classes(["heading", "dim-label"]).build();
         header.set_child(Some(&l));
         header.set_selectable(false);
         list.append(&header);
         for e in entries {
             let row = gtk::ListBoxRow::new();
-            let l = gtk::Label::builder().label(*e).xalign(0.0).margin_top(4).margin_bottom(4).margin_start(10).margin_end(10).build();
+            let l = gtk::Label::builder().label(tr(e)).xalign(0.0).margin_top(4).margin_bottom(4).margin_start(10).margin_end(10).build();
             row.set_child(Some(&l));
             row.set_selectable(false);
             list.append(&row);
@@ -574,7 +576,7 @@ pub fn open_financial(w: &Rc<RadixWindow>, id: &str) {
         return;
     };
     let dialog = adw::Dialog::builder()
-        .title(spec.title)
+        .title(tr(spec.title))
         .content_width(340)
         .build();
 
@@ -588,7 +590,7 @@ pub fn open_financial(w: &Rc<RadixWindow>, id: &str) {
         .build();
 
     let desc = gtk::Label::builder()
-        .label(spec.description)
+        .label(tr(spec.description))
         .wrap(true)
         .xalign(0.0)
         .css_classes(["dim-label"])
@@ -601,7 +603,7 @@ pub fn open_financial(w: &Rc<RadixWindow>, id: &str) {
             .orientation(gtk::Orientation::Horizontal)
             .spacing(8)
             .build();
-        let lbl = gtk::Label::builder().label(*field).xalign(0.0).hexpand(true).build();
+        let lbl = gtk::Label::builder().label(tr(field)).xalign(0.0).hexpand(true).build();
         let entry = gtk::Entry::builder().text("0").width_chars(12).build();
         if i == 0 {
             entry.grab_focus();
@@ -626,8 +628,8 @@ pub fn open_financial(w: &Rc<RadixWindow>, id: &str) {
         .spacing(8)
         .halign(gtk::Align::End)
         .build();
-    let cancel = gtk::Button::with_label("Cancel");
-    let calc = gtk::Button::with_label("Calculate");
+    let cancel = gtk::Button::with_label(tr("Cancel"));
+    let calc = gtk::Button::with_label(tr("Calculate"));
     calc.add_css_class("suggested-action");
     btns.append(&cancel);
     btns.append(&calc);
@@ -648,7 +650,7 @@ pub fn open_financial(w: &Rc<RadixWindow>, id: &str) {
             .map(|e| e.text().trim().parse::<f64>().unwrap_or(f64::NAN))
             .collect();
         if vals.iter().any(|v| v.is_nan()) {
-            err_label.set_text("All fields must be numeric.");
+            err_label.set_text(tr("All fields must be numeric."));
             err_label.set_visible(true);
             return;
         }
@@ -676,7 +678,7 @@ pub fn open_financial(w: &Rc<RadixWindow>, id: &str) {
 /// enters the code point (65) rendered in the current base.
 pub fn open_char_code(w: &Rc<RadixWindow>) {
     let dialog = adw::Dialog::builder()
-        .title("Insert Character Code")
+        .title(tr("Insert Character Code"))
         .content_width(300)
         .build();
     let box_ = gtk::Box::builder()
@@ -692,7 +694,7 @@ pub fn open_char_code(w: &Rc<RadixWindow>) {
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
         .build();
-    row.append(&gtk::Label::builder().label("Character").xalign(0.0).hexpand(true).build());
+    row.append(&gtk::Label::builder().label(tr("Character")).xalign(0.0).hexpand(true).build());
     let field = gtk::Entry::builder().max_width_chars(4).width_chars(4).build();
     field.grab_focus();
     row.append(&field);
@@ -702,8 +704,8 @@ pub fn open_char_code(w: &Rc<RadixWindow>) {
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
         .build();
-    combo_row.append(&gtk::Label::builder().label("Convert to").xalign(0.0).hexpand(true).build());
-    let combo = gtk::DropDown::from_strings(&["Unicode Code Point"]);
+    combo_row.append(&gtk::Label::builder().label(tr("Convert to")).xalign(0.0).hexpand(true).build());
+    let combo = gtk::DropDown::from_strings(&[tr("Unicode Code Point")]);
     combo_row.append(&combo);
     box_.append(&combo_row);
 
@@ -712,8 +714,8 @@ pub fn open_char_code(w: &Rc<RadixWindow>) {
         .spacing(8)
         .halign(gtk::Align::End)
         .build();
-    let cancel = gtk::Button::with_label("Cancel");
-    let insert = gtk::Button::with_label("Insert");
+    let cancel = gtk::Button::with_label(tr("Cancel"));
+    let insert = gtk::Button::with_label(tr("Insert"));
     insert.add_css_class("suggested-action");
     btns.append(&cancel);
     btns.append(&insert);
@@ -769,10 +771,10 @@ pub fn compute_financial(id: &str, v: &[f64]) -> Result<f64, String> {
         "Ctrm" => {
             let (r, fv, pv) = (v[0], v[1], v[2]);
             if r_zero(r) || r == -1.0 {
-                return Err("Periodic interest rate must be non-zero.".into());
+                return Err(tr("Periodic interest rate must be non-zero.").into());
             }
             if pv == 0.0 || (fv / pv) <= 0.0 {
-                return Err("Values must have the same sign and present value must be non-zero.".into());
+                return Err(tr("Values must have the same sign and present value must be non-zero.").into());
             }
             Ok((fv / pv).ln() / (1.0 + r).ln())
         }
@@ -780,7 +782,7 @@ pub fn compute_financial(id: &str, v: &[f64]) -> Result<f64, String> {
         "Ddb" => {
             let (cost, life, period) = (v[0], v[1], v[2]);
             if life <= 0.0 || period <= 0.0 {
-                return Err("Life and period must be positive.".into());
+                return Err(tr("Life and period must be positive.").into());
             }
             let mut book = cost;
             let mut dep = 0.0;
@@ -805,7 +807,7 @@ pub fn compute_financial(id: &str, v: &[f64]) -> Result<f64, String> {
         "Gpm" => {
             let (cost, margin) = (v[0], v[1]);
             if margin >= 1.0 {
-                return Err("Margin must be below 1 (100%).".into());
+                return Err(tr("Margin must be below 1 (100%).").into());
             }
             Ok(cost / (1.0 - margin))
         }
@@ -829,7 +831,7 @@ pub fn compute_financial(id: &str, v: &[f64]) -> Result<f64, String> {
         "Rate" => {
             let (fv, pv, n) = (v[0], v[1], v[2]);
             if pv == 0.0 || n == 0.0 || (fv / pv) <= 0.0 {
-                return Err("Values must have the same sign; present value and term must be non-zero.".into());
+                return Err(tr("Values must have the same sign; present value and term must be non-zero.").into());
             }
             Ok((fv / pv).powf(1.0 / n) - 1.0)
         }
@@ -837,7 +839,7 @@ pub fn compute_financial(id: &str, v: &[f64]) -> Result<f64, String> {
         "Sln" => {
             let (cost, salvage, life) = (v[0], v[1], v[2]);
             if life == 0.0 {
-                return Err("Life must be non-zero.".into());
+                return Err(tr("Life must be non-zero.").into());
             }
             Ok((cost - salvage) / life)
         }
@@ -845,7 +847,7 @@ pub fn compute_financial(id: &str, v: &[f64]) -> Result<f64, String> {
         "Syd" => {
             let (cost, salvage, life, period) = (v[0], v[1], v[2], v[3]);
             if life <= 0.0 || period <= 0.0 || period > life {
-                return Err("Life and period must be positive; period must not exceed life.".into());
+                return Err(tr("Life and period must be positive; period must not exceed life.").into());
             }
             Ok((cost - salvage) * (life - period + 1.0) * 2.0 / (life * (life + 1.0)))
         }
@@ -853,15 +855,15 @@ pub fn compute_financial(id: &str, v: &[f64]) -> Result<f64, String> {
         "Term" => {
             let (pmt, fv, r) = (v[0], v[1], v[2]);
             if r_zero(r) || pmt == 0.0 {
-                return Err("Payment and periodic interest rate must be non-zero.".into());
+                return Err(tr("Payment and periodic interest rate must be non-zero.").into());
             }
             let base = 1.0 + fv * r / pmt;
             if base <= 0.0 {
-                return Err("No solution for these values.".into());
+                return Err(tr("No solution for these values.").into());
             }
             Ok(base.ln() / (1.0 + r).ln())
         }
-        _ => Err("Unknown formula.".into()),
+        _ => Err(tr("Unknown formula.").into()),
     }
 }
 

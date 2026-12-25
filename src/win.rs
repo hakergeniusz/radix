@@ -5,6 +5,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
+
+use crate::i18n::tr;
+use crate::trf;
 use gtk::glib;
 use gtk::gdk;
 use gtk::gio;
@@ -55,12 +58,12 @@ impl Mode {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Basic => "Basic",
-            Mode::Advanced => "Advanced",
-            Mode::Financial => "Financial",
-            Mode::Programming => "Programming",
-            Mode::Keyboard => "Keyboard",
-            Mode::Conversion => "Conversion",
+            Mode::Basic => tr("Basic"),
+            Mode::Advanced => tr("Advanced"),
+            Mode::Financial => tr("Financial"),
+            Mode::Programming => tr("Programming"),
+            Mode::Keyboard => tr("Keyboard"),
+            Mode::Conversion => tr("Conversion"),
         }
     }
     pub fn width(self) -> i32 {
@@ -218,8 +221,8 @@ impl RadixWindow {
         let undo_btn = gtk::Button::from_icon_name("edit-undo-symbolic");
         let redo_btn = gtk::Button::from_icon_name("edit-redo-symbolic");
         redo_btn.set_sensitive(false);
-        undo_btn.set_tooltip_text(Some("Undo [Ctrl+Z]"));
-        redo_btn.set_tooltip_text(Some("Redo [Ctrl+Shift+Z]"));
+        undo_btn.set_tooltip_text(Some(tr("Undo [Ctrl+Z]")));
+        redo_btn.set_tooltip_text(Some(tr("Redo [Ctrl+Shift+Z]")));
 
         let mode_label = gtk::Label::new(Some(Mode::Basic.label()));
         let chevron = gtk::Image::from_icon_name("pan-down-symbolic");
@@ -270,7 +273,7 @@ impl RadixWindow {
         // ⌫-key glyph, matching the original entry row (E087 zoom).
         let backspace_btn = gtk::Button::from_icon_name("edit-clear-symbolic");
         backspace_btn.add_css_class("flat");
-        backspace_btn.set_tooltip_text(Some("Backspace"));
+        backspace_btn.set_tooltip_text(Some(tr("Backspace")));
         {
             let e = entry.clone();
             backspace_btn.connect_clicked(move |_| e.backspace());
@@ -360,7 +363,7 @@ impl RadixWindow {
 
         // ---- Programming extras (base/word dropdowns live inside the pad
         // grid; the bit panel lives inside the display card above). ----
-        let base_btn = gtk::MenuButton::builder().label("Decimal").build();
+        let base_btn = gtk::MenuButton::builder().label(tr("Decimal")).build();
         let word_btn = gtk::MenuButton::builder().label("64-bit").build();
 
         let stack = gtk::Stack::builder()
@@ -392,10 +395,10 @@ impl RadixWindow {
         // Sections draw the divider lines seen in the original menu
         // (evidence 2026-11-04 18:54:54): New Window | Clear History |
         // Result Format radios | Preferences/Shortcuts/Help | About.
-        let mk = |items: &[(&str, &str)]| {
+        let mk = |items: &[(&'static str, &'static str)]| {
             let sec = gio::Menu::new();
             for (label, action) in items {
-                sec.append(Some(label), Some(action));
+                sec.append(Some(tr(label)), Some(action));
             }
             sec
         };
@@ -406,7 +409,7 @@ impl RadixWindow {
             ("Scientific", "scientific"),
             ("Engineering", "engineering"),
         ] {
-            let item = gio::MenuItem::new(Some(label), None);
+            let item = gio::MenuItem::new(Some(tr(label)), None);
             item.set_action_and_target_value(
                 Some("win.result-format"),
                 Some(&key.to_variant()),
@@ -425,7 +428,7 @@ impl RadixWindow {
             None,
             &mk(&[("New Window", "win.new-window"), ("Clear History", "win.clear-history")]),
         );
-        primary_menu.append_section(Some("Result Format"), &fmt_section);
+        primary_menu.append_section(Some(tr("Result Format")), &fmt_section);
         primary_menu.append_section(
             None,
             &mk(&[
@@ -440,7 +443,7 @@ impl RadixWindow {
         // 20:17:57/20:18:07 menus: New Window | Result Format | … | About).
         let primary_menu_conv = gio::Menu::new();
         primary_menu_conv.append_section(None, &mk(&[("New Window", "win.new-window")]));
-        primary_menu_conv.append_section(Some("Result Format"), &fmt_section);
+        primary_menu_conv.append_section(Some(tr("Result Format")), &fmt_section);
         primary_menu_conv.append_section(
             None,
             &mk(&[
@@ -666,11 +669,12 @@ impl RadixWindow {
                     AngleUnit::Gradians => "Grad",
                 };
                 deg_btn.set_label(name);
-                deg_btn.set_tooltip_text(Some(&format!("Angle Unit: {}", match next {
-                    AngleUnit::Degrees => "Degrees",
-                    AngleUnit::Radians => "Radians",
-                    AngleUnit::Gradians => "Gradians",
-                })));
+                let unit_name = match next {
+                    AngleUnit::Degrees => tr("Degrees"),
+                    AngleUnit::Radians => tr("Radians"),
+                    AngleUnit::Gradians => tr("Gradians"),
+                };
+                deg_btn.set_tooltip_text(Some(&trf!("Angle Unit: {}", unit_name)));
                 w.env.borrow_mut().angle_unit = next;
             });
         }
@@ -810,10 +814,10 @@ impl RadixWindow {
             base_action.connect_activate(move |_, param| {
                 if let Some(s) = param.and_then(|p| p.str()) {
                     let (b, name) = match s {
-                        "bin" => (Base::Bin, "Binary"),
-                        "oct" => (Base::Oct, "Octal"),
-                        "hex" => (Base::Hex, "Hexadecimal"),
-                        _ => (Base::Dec, "Decimal"),
+                        "bin" => (Base::Bin, tr("Binary")),
+                        "oct" => (Base::Oct, tr("Octal")),
+                        "hex" => (Base::Hex, tr("Hexadecimal")),
+                        _ => (Base::Dec, tr("Decimal")),
                     };
                     if let Some(p) = param {
                         act.set_state(p);
@@ -864,10 +868,10 @@ impl RadixWindow {
         // Menus for the programming dropdowns.
         let base_menu = gio::Menu::new();
         for (label, key) in [
-            ("Binary", "bin"),
-            ("Octal", "oct"),
-            ("Decimal", "dec"),
-            ("Hexadecimal", "hex"),
+            (tr("Binary"), "bin"),
+            (tr("Octal"), "oct"),
+            (tr("Decimal"), "dec"),
+            (tr("Hexadecimal"), "hex"),
         ] {
             let item = gio::MenuItem::new(Some(label), None);
             item.set_action_and_target_value(Some("win.base"), Some(&key.to_variant()));
@@ -1376,11 +1380,11 @@ impl RadixWindow {
                         self.entry.show_result(&factors.join("×"));
                         return;
                     }
-                    None => "Too large to factorize".to_string(),
+                    None => tr("Too large to factorize").to_string(),
                 },
-                _ => "Factorization needs a positive integer".to_string(),
+                _ => tr("Factorization needs a positive integer").to_string(),
             },
-            Err(_) => "Cannot factorize the current expression".to_string(),
+            Err(_) => tr("Cannot factorize the current expression").to_string(),
         };
         self.message.set_text(&outcome);
         self.message.set_visible(true);
@@ -1779,11 +1783,11 @@ impl RadixWindow {
 
 pub fn prose_for(kind: &ErrorKind) -> Option<&'static str> {
     match kind {
-        ErrorKind::DivisionByZero => Some("Division by zero is undefined"),
+        ErrorKind::DivisionByZero => Some(tr("Division by zero is undefined")),
         ErrorKind::TangentUndefined => Some(
-            "Tangent is undefined for angles that are multiples of π (180°) from π/2 (90°)",
+            tr("Tangent is undefined for angles that are multiples of π (180°) from π/2 (90°)"),
         ),
-        ErrorKind::ParseError => Some("Malformed expression"),
+        ErrorKind::ParseError => Some(tr("Malformed expression")),
         _ => None,
     }
 }
@@ -1831,7 +1835,7 @@ fn build_bit_panel() -> (gtk::Box, Vec<gtk::Button>) {
                         .width_request(14)
                         .css_classes(["bit-cell", "flat"])
                         .build();
-                    cell.set_tooltip_text(Some(&format!("Bit {idx} (click to toggle)")));
+                    cell.set_tooltip_text(Some(&trf!("Bit {} (click to toggle)", idx)));
                     cells.push(cell.clone());
                     gb.append(&cell);
                 }

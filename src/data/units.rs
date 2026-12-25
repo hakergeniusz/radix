@@ -20,6 +20,8 @@ pub const fn u(name: &'static str, factor: &'static str) -> Unit {
     Unit { name, factor }
 }
 
+use crate::i18n::tr;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
     Angle,
@@ -58,20 +60,20 @@ impl Category {
 
     pub fn label(self) -> &'static str {
         match self {
-            Category::Angle => "Angle",
-            Category::Area => "Area",
-            Category::Currency => "Currency",
-            Category::DigitalStorage => "Digital Storage",
-            Category::Duration => "Duration",
-            Category::Energy => "Energy",
-            Category::Frequency => "Frequency",
-            Category::Length => "Length",
-            Category::Mass => "Mass",
-            Category::NumberBase => "Number Base",
-            Category::Pressure => "Pressure",
-            Category::Speed => "Speed",
-            Category::Temperature => "Temperature",
-            Category::Volume => "Volume",
+            Category::Angle => tr("Angle"),
+            Category::Area => tr("Area"),
+            Category::Currency => tr("Currency"),
+            Category::DigitalStorage => tr("Digital Storage"),
+            Category::Duration => tr("Duration"),
+            Category::Energy => tr("Energy"),
+            Category::Frequency => tr("Frequency"),
+            Category::Length => tr("Length"),
+            Category::Mass => tr("Mass"),
+            Category::NumberBase => tr("Number Base"),
+            Category::Pressure => tr("Pressure"),
+            Category::Speed => tr("Speed"),
+            Category::Temperature => tr("Temperature"),
+            Category::Volume => tr("Volume"),
         }
     }
 

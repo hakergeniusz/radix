@@ -14,6 +14,8 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{Grid, MenuButton};
 
+use crate::i18n::tr;
+
 /// A keypad button description.
 pub struct Btn {
     pub label: &'static str,
@@ -146,7 +148,7 @@ fn pad_grid() -> Grid {
 fn inverse_toggle(handles: &mut PadHandles) -> gtk::ToggleButton {
     let t = gtk::ToggleButton::builder()
         .label("⇧⁻¹")
-        .tooltip_text("Inverse Functions")
+        .tooltip_text(tr("Inverse Functions"))
         .css_classes(["radix-btn", "inverse-toggle"])
         .hexpand(true)
         .vexpand(true)
@@ -212,39 +214,39 @@ pub fn basic() -> (Grid, PadHandles) {
     let grid = pad_grid();
     let rows: [[Btn; 4]; 5] = [
         [
-            sp("C", "Clear Display [Escape]"),
-            sp("↑n", "Superscript Mode [Ctrl]"),
-            sp("↓n", "Subscript Mode"),
-            ins("÷", "Divide [/]", "÷"),
+            sp("C", tr("Clear Display [Escape]")),
+            sp("↑n", tr("Superscript Mode [Ctrl]")),
+            sp("↓n", tr("Subscript Mode")),
+            ins("÷", tr("Divide [/]"), "÷"),
         ],
         [
             digit("7"),
             digit("8"),
             digit("9"),
-            ins("×", "Multiply [*]", "×"),
+            ins("×", tr("Multiply [*]"), "×"),
         ],
         [
             digit("4"),
             digit("5"),
             digit("6"),
-            ins("−", "Subtract [-]", "−"),
+            ins("−", tr("Subtract [-]"), "−"),
         ],
         [
             digit("1"),
             digit("2"),
             digit("3"),
-            ins("+", "Add [+]", "+"),
+            ins("+", tr("Add [+]"), "+"),
         ],
-        [digit("0"), ins(".", "Decimal Point [.]", "."), sp("", ""), sp("", "")],
+        [digit("0"), ins(".", tr("Decimal Point [.]"), "."), sp("", ""), sp("", "")],
     ];
     // Column 4: mod % ( ) = and row 5: square / square root — assembled
     // explicitly to keep the docs/02 §8.1 shape (5 columns, = spanning
     // rows 4–5).
     let col4: [Btn; 5] = [
-        ins("mod", "Modulus Divide", "mod "),
-        ins("%", "Percentage [%]", "%"),
-        pair("( )", "Group [()]", "()"),
-        Btn { label: "=", tooltip: "Calculate [=]", token: None, caret_back: 0, css: "radix-btn equals" },
+        ins("mod", tr("Modulus Divide"), "mod "),
+        ins("%", tr("Percentage [%]"), "%"),
+        pair("( )", tr("Group [()]"), "()"),
+        Btn { label: "=", tooltip: tr("Calculate [=]"), token: None, caret_back: 0, css: "radix-btn equals" },
         sp("", ""),
     ];
     for (r, row) in rows.iter().enumerate() {
@@ -266,8 +268,8 @@ pub fn basic() -> (Grid, PadHandles) {
     }
     // Square (^) and square root (√) in row 5, columns 2–3, replacing the
     // x / f(x) menu buttons that used to occupy these two slots.
-    let square = mk(&ins("^", "Square / Power [^]", "^"), &mut handles);
-    let sqrt = mk(&ins("√", "Square Root [Ctrl+R]", "√"), &mut handles);
+    let square = mk(&ins("^", tr("Square / Power [^]"), "^"), &mut handles);
+    let sqrt = mk(&ins("√", tr("Square Root [Ctrl+R]"), "√"), &mut handles);
     grid.attach(&square, 2, 4, 1, 1);
     grid.attach(&sqrt, 3, 4, 1, 1);
     (grid, handles)
@@ -282,15 +284,15 @@ pub fn advanced() -> (Grid, PadHandles) {
     let inv = inverse_toggle(&mut handles);
     grid.attach(&inv, 0, 0, 1, 1);
     let r0 = [
-        ins("x²", "Square [Ctrl+2]", "²"),
-        ins("xʸ", "Power", "^"),
-        ins("conj", "Complex Conjugate", "conj("),
-        ins("x⁻¹", "Inverse [Ctrl+I]", "⁻¹"),
-        sp("C", "Clear Display [Escape]"),
-        sp("↑n", "Superscript Mode [Ctrl]"),
-        sp("↓n", "Subscript Mode"),
-        ins("÷", "Divide [/]", "÷"),
-        ins("mod", "Modulus Divide", "mod "),
+        ins("x²", tr("Square [Ctrl+2]"), "²"),
+        ins("xʸ", tr("Power"), "^"),
+        ins("conj", tr("Complex Conjugate"), "conj("),
+        ins("x⁻¹", tr("Inverse [Ctrl+I]"), "⁻¹"),
+        sp("C", tr("Clear Display [Escape]")),
+        sp("↑n", tr("Superscript Mode [Ctrl]")),
+        sp("↓n", tr("Subscript Mode")),
+        ins("÷", tr("Divide [/]"), "÷"),
+        ins("mod", tr("Modulus Divide"), "mod "),
     ];
     for (c, btn) in r0.iter().enumerate() {
         let b = mk(btn, &mut handles);
@@ -298,11 +300,11 @@ pub fn advanced() -> (Grid, PadHandles) {
     }
 
     // Row 1: sin sinh logᵧ Arg [x] | 7 8 9 × %
-    let sin = inv_btn(&mut handles, ("sin", "sin("), ("sin⁻¹", "asin("), "Sine");
-    let sinh = inv_btn(&mut handles, ("sinh", "sinh("), ("sinh⁻¹", "asinh("), "Hyperbolic Sine");
-    let logy = mk(&ins("logᵧ", "Logarithm log(x;base)", "log("), &mut handles);
-    let arg = mk(&ins("Arg", "Complex Argument", "arg("), &mut handles);
-    let round = mk(&pair("[x]", "Round to Nearest Integer [x]", "[]"), &mut handles);
+    let sin = inv_btn(&mut handles, ("sin", "sin("), ("sin⁻¹", "asin("), tr("Sine"));
+    let sinh = inv_btn(&mut handles, ("sinh", "sinh("), ("sinh⁻¹", "asinh("), tr("Hyperbolic Sine"));
+    let logy = mk(&ins("logᵧ", tr("Logarithm log(x;base)"), "log("), &mut handles);
+    let arg = mk(&ins("Arg", tr("Complex Argument"), "arg("), &mut handles);
+    let round = mk(&pair("[x]", tr("Round to Nearest Integer [x]"), "[]"), &mut handles);
     grid.attach(&sin, 0, 1, 1, 1);
     grid.attach(&sinh, 1, 1, 1, 1);
     grid.attach(&logy, 2, 1, 1, 1);
@@ -312,17 +314,17 @@ pub fn advanced() -> (Grid, PadHandles) {
         let b = mk(&digit(d), &mut handles);
         grid.attach(&b, (c + 5) as i32, 1, 1, 1);
     }
-    let mul = mk(&ins("×", "Multiply [*]", "×"), &mut handles);
-    let pct = mk(&ins("%", "Percentage [%]", "%"), &mut handles);
+    let mul = mk(&ins("×", tr("Multiply [*]"), "×"), &mut handles);
+    let pct = mk(&ins("%", tr("Percentage [%]"), "%"), &mut handles);
     grid.attach(&mul, 8, 1, 1, 1);
     grid.attach(&pct, 9, 1, 1, 1);
 
     // Row 2: cos cosh log Re |x| | 4 5 6 − ( )
-    let cos = inv_btn(&mut handles, ("cos", "cos("), ("cos⁻¹", "acos("), "Cosine");
-    let cosh = inv_btn(&mut handles, ("cosh", "cosh("), ("cosh⁻¹", "acosh("), "Hyperbolic Cosine");
-    let log = inv_btn(&mut handles, ("log", "log("), ("10ˣ", "10^("), "Common Logarithm");
-    let re = mk(&ins("Re", "Real Part", "re("), &mut handles);
-    let abs = mk(&pair("|x|", "Absolute Value [| |]", "||"), &mut handles);
+    let cos = inv_btn(&mut handles, ("cos", "cos("), ("cos⁻¹", "acos("), tr("Cosine"));
+    let cosh = inv_btn(&mut handles, ("cosh", "cosh("), ("cosh⁻¹", "acosh("), tr("Hyperbolic Cosine"));
+    let log = inv_btn(&mut handles, ("log", "log("), ("10ˣ", "10^("), tr("Common Logarithm"));
+    let re = mk(&ins("Re", tr("Real Part"), "re("), &mut handles);
+    let abs = mk(&pair("|x|", tr("Absolute Value [| |]"), "||"), &mut handles);
     grid.attach(&cos, 0, 2, 1, 1);
     grid.attach(&cosh, 1, 2, 1, 1);
     grid.attach(&log, 2, 2, 1, 1);
@@ -332,17 +334,17 @@ pub fn advanced() -> (Grid, PadHandles) {
         let b = mk(&digit(d), &mut handles);
         grid.attach(&b, (c + 5) as i32, 2, 1, 1);
     }
-    let sub = mk(&ins("−", "Subtract [-]", "−"), &mut handles);
-    let grp = mk(&pair("( )", "Group [()]", "()"), &mut handles);
+    let sub = mk(&ins("−", tr("Subtract [-]"), "−"), &mut handles);
+    let grp = mk(&pair("( )", tr("Group [()]"), "()"), &mut handles);
     grid.attach(&sub, 8, 2, 1, 1);
     grid.attach(&grp, 9, 2, 1, 1);
 
     // Row 3: tan tanh ln Im x! | 1 2 3 + [=]
-    let tan = inv_btn(&mut handles, ("tan", "tan("), ("tan⁻¹", "atan("), "Tangent");
-    let tanh = inv_btn(&mut handles, ("tanh", "tanh("), ("tanh⁻¹", "atanh("), "Hyperbolic Tangent");
-    let ln = inv_btn(&mut handles, ("ln", "ln("), ("eˣ", "e^("), "Natural Logarithm");
-    let im = mk(&ins("Im", "Imaginary Part", "im("), &mut handles);
-    let fact = mk(&ins("x!", "Factorial [!]", "!"), &mut handles);
+    let tan = inv_btn(&mut handles, ("tan", "tan("), ("tan⁻¹", "atan("), tr("Tangent"));
+    let tanh = inv_btn(&mut handles, ("tanh", "tanh("), ("tanh⁻¹", "atanh("), tr("Hyperbolic Tangent"));
+    let ln = inv_btn(&mut handles, ("ln", "ln("), ("eˣ", "e^("), tr("Natural Logarithm"));
+    let im = mk(&ins("Im", tr("Imaginary Part"), "im("), &mut handles);
+    let fact = mk(&ins("x!", tr("Factorial [!]"), "!"), &mut handles);
     grid.attach(&tan, 0, 3, 1, 1);
     grid.attach(&tanh, 1, 3, 1, 1);
     grid.attach(&ln, 2, 3, 1, 1);
@@ -352,24 +354,24 @@ pub fn advanced() -> (Grid, PadHandles) {
         let b = mk(&digit(d), &mut handles);
         grid.attach(&b, (c + 5) as i32, 3, 1, 1);
     }
-    let add = mk(&ins("+", "Add [+]", "+"), &mut handles);
+    let add = mk(&ins("+", tr("Add [+]"), "+"), &mut handles);
     grid.attach(&add, 8, 3, 1, 1);
     let eq = mk(
-        &Btn { label: "=", tooltip: "Calculate [=]", token: None, caret_back: 0, css: "radix-btn equals" },
+        &Btn { label: "=", tooltip: tr("Calculate [=]"), token: None, caret_back: 0, css: "radix-btn equals" },
         &mut handles,
     );
     grid.attach(&eq, 9, 3, 1, 2);
 
     // Row 4: Deg π e i a×b | 0 . x⌄ f(x)⌄
-    let deg = mk(&sp("Deg", "Angle Unit: Degrees"), &mut handles);
-    let pi = mk(&ins("π", "Pi [Ctrl+P]", "π"), &mut handles);
-    let e = mk(&ins("e", "Euler's Number", "e"), &mut handles);
-    let i = mk(&ins("i", "Imaginary Unit", "i"), &mut handles);
+    let deg = mk(&sp("Deg", tr("Angle Unit: Degrees")), &mut handles);
+    let pi = mk(&ins("π", tr("Pi [Ctrl+P]"), "π"), &mut handles);
+    let e = mk(&ins("e", tr("Euler's Number"), "e"), &mut handles);
+    let i = mk(&ins("i", tr("Imaginary Unit"), "i"), &mut handles);
     // a×b triggers the factorize action (tooltip "Factorize [Ctrl+F]");
     // it must NOT register a "fact(" token.
     let axb = gtk::Button::builder()
         .label("a×b")
-        .tooltip_text("Factorize [Ctrl+F]")
+        .tooltip_text(tr("Factorize [Ctrl+F]"))
         .css_classes(["radix-btn"])
         .width_request(64)
         .height_request(BTN_H)
@@ -381,7 +383,7 @@ pub fn advanced() -> (Grid, PadHandles) {
     grid.attach(&i, 3, 4, 1, 1);
     grid.attach(&axb, 4, 4, 1, 1);
     let zero = mk(&digit("0"), &mut handles);
-    let dot = mk(&ins(".", "Decimal Point [.]", "."), &mut handles);
+    let dot = mk(&ins(".", tr("Decimal Point [.]"), "."), &mut handles);
     grid.attach(&zero, 5, 4, 1, 1);
     grid.attach(&dot, 6, 4, 1, 1);
     let xv = menu_button("x", &mut handles, true);
@@ -407,31 +409,31 @@ pub fn financial() -> (gtk::Box, PadHandles) {
     let inv = inverse_toggle(&mut handles);
     fixed_btn(&inv, 64, BTN_H);
     r0.append(&inv);
-    let x2 = inv_btn(&mut handles, ("x²", "²"), ("√", "√"), "Square [Ctrl+2]");
+    let x2 = inv_btn(&mut handles, ("x²", "²"), ("√", "√"), tr("Square [Ctrl+2]"));
     fixed_btn(&x2, 64, BTN_H);
     r0.append(&x2);
-    let xw = mk(&ins("xʸ", "Power", "^"), &mut handles);
+    let xw = mk(&ins("xʸ", tr("Power"), "^"), &mut handles);
     fixed_btn(&xw, 64, BTN_H);
     r0.append(&xw);
-    let log = inv_btn(&mut handles, ("log", "log("), ("10ˣ", "10^("), "Common Logarithm");
+    let log = inv_btn(&mut handles, ("log", "log("), ("10ˣ", "10^("), tr("Common Logarithm"));
     fixed_btn(&log, 64, BTN_H);
     r0.append(&log);
-    let ln = inv_btn(&mut handles, ("ln", "ln("), ("eˣ", "e^("), "Natural Logarithm");
+    let ln = inv_btn(&mut handles, ("ln", "ln("), ("eˣ", "e^("), tr("Natural Logarithm"));
     fixed_btn(&ln, 64, BTN_H);
     r0.append(&ln);
-    let clear = mk(&sp("C", "Clear Display [Escape]"), &mut handles);
+    let clear = mk(&sp("C", tr("Clear Display [Escape]")), &mut handles);
     fixed_btn(&clear, 64, BTN_H);
     r0.append(&clear);
-    let up = mk(&sp("↑n", "Superscript Mode [Ctrl]"), &mut handles);
+    let up = mk(&sp("↑n", tr("Superscript Mode [Ctrl]")), &mut handles);
     fixed_btn(&up, 64, BTN_H);
     r0.append(&up);
-    let down = mk(&sp("↓n", "Subscript Mode"), &mut handles);
+    let down = mk(&sp("↓n", tr("Subscript Mode")), &mut handles);
     fixed_btn(&down, 64, BTN_H);
     r0.append(&down);
-    let div = mk(&ins("÷", "Divide [/]", "÷"), &mut handles);
+    let div = mk(&ins("÷", tr("Divide [/]"), "÷"), &mut handles);
     fixed_btn(&div, 64, BTN_H);
     r0.append(&div);
-    let md = mk(&ins("mod", "Modulus Divide", "mod "), &mut handles);
+    let md = mk(&ins("mod", tr("Modulus Divide"), "mod "), &mut handles);
     fixed_btn(&md, 64, BTN_H);
     r0.append(&md);
     pad.append(&r0);
@@ -467,10 +469,10 @@ pub fn financial() -> (gtk::Box, PadHandles) {
         fixed_btn(&b, 64, BTN_H);
     r1.append(&b);
     }
-    let mul = mk(&ins("×", "Multiply [*]", "×"), &mut handles);
+    let mul = mk(&ins("×", tr("Multiply [*]"), "×"), &mut handles);
     fixed_btn(&mul, 64, BTN_H);
     r1.append(&mul);
-    let pct = mk(&ins("%", "Percentage [%]", "%"), &mut handles);
+    let pct = mk(&ins("%", tr("Percentage [%]"), "%"), &mut handles);
     fixed_btn(&pct, 64, BTN_H);
     r1.append(&pct);
 
@@ -481,10 +483,10 @@ pub fn financial() -> (gtk::Box, PadHandles) {
         fixed_btn(&b, 64, BTN_H);
     r2.append(&b);
     }
-    let sub = mk(&ins("−", "Subtract [-]", "−"), &mut handles);
+    let sub = mk(&ins("−", tr("Subtract [-]"), "−"), &mut handles);
     fixed_btn(&sub, 64, BTN_H);
     r2.append(&sub);
-    let grp = mk(&pair("( )", "Group [()]", "()"), &mut handles);
+    let grp = mk(&pair("( )", tr("Group [()]"), "()"), &mut handles);
     fixed_btn(&grp, 64, BTN_H);
     r2.append(&grp);
 
@@ -495,19 +497,19 @@ pub fn financial() -> (gtk::Box, PadHandles) {
         fixed_btn(&b, 64, BTN_H);
     r3.append(&b);
     }
-    let add = mk(&ins("+", "Add [+]", "+"), &mut handles);
+    let add = mk(&ins("+", tr("Add [+]"), "+"), &mut handles);
     fixed_btn(&add, 64, BTN_H);
     r3.append(&add);
 
     // Row 5: Term 109 · Currency Conversion 221 · 0 . x f(x) 64.
     let r4 = pad_row(4);
-    let term = mk(&sp("Term", "Term"), &mut handles);
-    term.set_tooltip_text(Some("Term"));
+    let term = mk(&sp(tr("Term"), tr("Term")), &mut handles);
+    term.set_tooltip_text(Some(tr("Term")));
     handles.formulas.push((term.clone(), "Term"));
     fixed_btn(&term, 109, BTN_H);
     r4.append(&term);
     let cc = gtk::Button::builder()
-        .label("Currency Conversion")
+        .label(tr("Currency Conversion"))
         .css_classes(["radix-btn"])
         .height_request(BTN_H)
         .build();
@@ -517,7 +519,7 @@ pub fn financial() -> (gtk::Box, PadHandles) {
     let zero = mk(&digit("0"), &mut handles);
     fixed_btn(&zero, 64, BTN_H);
     r4.append(&zero);
-    let dot = mk(&ins(".", "Decimal Point [.]", "."), &mut handles);
+    let dot = mk(&ins(".", tr("Decimal Point [.]"), "."), &mut handles);
     fixed_btn(&dot, 64, BTN_H);
     r4.append(&dot);
     let xv = menu_button("x", &mut handles, true);
@@ -539,7 +541,7 @@ pub fn financial() -> (gtk::Box, PadHandles) {
     rows45.append(&r4);
     lower.append(&rows45);
     let eq = mk(
-        &Btn { label: "=", tooltip: "Calculate [=]", token: None, caret_back: 0, css: "radix-btn equals" },
+        &Btn { label: "=", tooltip: tr("Calculate [=]"), token: None, caret_back: 0, css: "radix-btn equals" },
         &mut handles,
     );
     eq.set_hexpand(false);
@@ -571,32 +573,32 @@ pub fn programming(base_btn: &MenuButton, word_btn: &MenuButton) -> (gtk::Box, P
     let inv = inverse_toggle(&mut handles);
     fixed_btn(&inv, 64, h);
     r0.append(&inv);
-    let x2 = inv_btn(&mut handles, ("x²", "²"), ("√", "√"), "Square [Ctrl+2]");
+    let x2 = inv_btn(&mut handles, ("x²", "²"), ("√", "√"), tr("Square [Ctrl+2]"));
     fixed_btn(&x2, 64, h);
     r0.append(&x2);
-    let xw = mk(&ins("xʸ", "Power", "^"), &mut handles);
+    let xw = mk(&ins("xʸ", tr("Power"), "^"), &mut handles);
     fixed_btn(&xw, 64, h);
     r0.append(&xw);
-    let twos = mk(&ins("twos", "Two's Complement", "twos("), &mut handles);
+    let twos = mk(&ins("twos", tr("Two's Complement"), "twos("), &mut handles);
     fixed_btn(&twos, 64, h);
     r0.append(&twos);
-    let round = mk(&pair("[x]", "Round to Nearest Integer [x]", "[]"), &mut handles);
+    let round = mk(&pair("[x]", tr("Round to Nearest Integer [x]"), "[]"), &mut handles);
     fixed_btn(&round, 64, h);
     r0.append(&round);
-    let clear = mk(&sp("C", "Clear Display [Escape]"), &mut handles);
+    let clear = mk(&sp("C", tr("Clear Display [Escape]")), &mut handles);
     fixed_btn(&clear, 64, h);
     clear.add_css_class("bold-label");
     r0.append(&clear);
-    let up = mk(&sp("↑n", "Superscript Mode [Ctrl]"), &mut handles);
+    let up = mk(&sp("↑n", tr("Superscript Mode [Ctrl]")), &mut handles);
     fixed_btn(&up, 64, h);
     r0.append(&up);
-    let down = mk(&sp("↓n", "Subscript Mode"), &mut handles);
+    let down = mk(&sp("↓n", tr("Subscript Mode")), &mut handles);
     fixed_btn(&down, 64, h);
     r0.append(&down);
-    let div = mk(&ins("÷", "Divide [/]", "÷"), &mut handles);
+    let div = mk(&ins("÷", tr("Divide [/]"), "÷"), &mut handles);
     fixed_btn(&div, 64, h);
     r0.append(&div);
-    let md = mk(&ins("mod", "Modulus Divide", "mod "), &mut handles);
+    let md = mk(&ins("mod", tr("Modulus Divide"), "mod "), &mut handles);
     fixed_btn(&md, 64, h);
     r0.append(&md);
     pad.append(&r0);
@@ -620,13 +622,13 @@ pub fn programming(base_btn: &MenuButton, word_btn: &MenuButton) -> (gtk::Box, P
         }
         row
     };
-    let and = mk(&ins("∧", "Bitwise AND", "∧"), &mut handles);
-    let or = mk(&ins("∨", "Bitwise OR", "∨"), &mut handles);
-    let logy = mk(&ins("logᵧ", "Logarithm log(x;base)", "log("), &mut handles);
-    let swap = mk(&ins("swap", "Swap Endianness", "bswap("), &mut handles);
-    let round2 = mk(&pair("[x]", "Round to Nearest Integer [x]", "[]"), &mut handles);
-    let mul = mk(&ins("×", "Multiply [*]", "×"), &mut handles);
-    let pct = mk(&ins("%", "Percentage [%]", "%"), &mut handles);
+    let and = mk(&ins("∧", tr("Bitwise AND"), "∧"), &mut handles);
+    let or = mk(&ins("∨", tr("Bitwise OR"), "∨"), &mut handles);
+    let logy = mk(&ins("logᵧ", tr("Logarithm log(x;base)"), "log("), &mut handles);
+    let swap = mk(&ins("swap", tr("Swap Endianness"), "bswap("), &mut handles);
+    let round2 = mk(&pair("[x]", tr("Round to Nearest Integer [x]"), "[]"), &mut handles);
+    let mul = mk(&ins("×", tr("Multiply [*]"), "×"), &mut handles);
+    let pct = mk(&ins("%", tr("Percentage [%]"), "%"), &mut handles);
     let r1 = op_digit_row(
         [and, or, logy, swap, round2],
         ["B", "C", "D", "E", "F"],
@@ -635,13 +637,13 @@ pub fn programming(base_btn: &MenuButton, word_btn: &MenuButton) -> (gtk::Box, P
     );
     pad.append(&r1);
 
-    let not = mk(&ins("¬", "Bitwise NOT", "¬"), &mut handles);
-    let xor = mk(&ins("⊻", "Bitwise Exclusive OR", "⊻"), &mut handles);
-    let log = inv_btn(&mut handles, ("log", "log("), ("10ˣ", "10^("), "Common Logarithm");
-    let int = mk(&ins("int", "Integer Part", "int("), &mut handles);
-    let abs = mk(&pair("|x|", "Absolute Value [| |]", "||"), &mut handles);
-    let sub = mk(&ins("−", "Subtract [-]", "−"), &mut handles);
-    let grp = mk(&pair("( )", "Group [()]", "()"), &mut handles);
+    let not = mk(&ins("¬", tr("Bitwise NOT"), "¬"), &mut handles);
+    let xor = mk(&ins("⊻", tr("Bitwise Exclusive OR"), "⊻"), &mut handles);
+    let log = inv_btn(&mut handles, ("log", "log("), ("10ˣ", "10^("), tr("Common Logarithm"));
+    let int = mk(&ins("int", tr("Integer Part"), "int("), &mut handles);
+    let abs = mk(&pair("|x|", tr("Absolute Value [| |]"), "||"), &mut handles);
+    let sub = mk(&ins("−", tr("Subtract [-]"), "−"), &mut handles);
+    let grp = mk(&pair("( )", tr("Group [()]"), "()"), &mut handles);
     let r2 = op_digit_row(
         [not, xor, log, int, abs],
         ["6", "7", "8", "9", "A"],
@@ -662,12 +664,12 @@ pub fn programming(base_btn: &MenuButton, word_btn: &MenuButton) -> (gtk::Box, P
         .spacing(4)
         .hexpand(true)
         .build();
-    let shl = mk(&ins("«", "Left Shift [<<]", "<<"), &mut handles);
-    let shr = mk(&ins("»", "Right Shift [>>]", ">>"), &mut handles);
-    let log2 = inv_btn(&mut handles, ("log₂", "log2("), ("2ˣ", "2^("), "Binary Logarithm");
-    let frac = mk(&ins("frac", "Fractional Part", "frac("), &mut handles);
-    let fact = mk(&ins("x!", "Factorial [!]", "!"), &mut handles);
-    let add = mk(&ins("+", "Add [+]", "+"), &mut handles);
+    let shl = mk(&ins("«", tr("Left Shift [<<]"), "<<"), &mut handles);
+    let shr = mk(&ins("»", tr("Right Shift [>>]"), ">>"), &mut handles);
+    let log2 = inv_btn(&mut handles, ("log₂", "log2("), ("2ˣ", "2^("), tr("Binary Logarithm"));
+    let frac = mk(&ins("frac", tr("Fractional Part"), "frac("), &mut handles);
+    let fact = mk(&ins("x!", tr("Factorial [!]"), "!"), &mut handles);
+    let add = mk(&ins("+", tr("Add [+]"), "+"), &mut handles);
     let r3 = op_digit_row(
         [shl, shr, log2, frac, fact],
         ["1", "2", "3", "4", "5"],
@@ -686,13 +688,13 @@ pub fn programming(base_btn: &MenuButton, word_btn: &MenuButton) -> (gtk::Box, P
     word_btn.set_height_request(h);
     word_btn.set_hexpand(false);
     r4.append(word_btn);
-    let charcode = mk(&sp("á", "Insert Character Code"), &mut handles);
+    let charcode = mk(&sp("á", tr("Insert Character Code")), &mut handles);
     fixed_btn(&charcode, 64, h);
     r4.append(&charcode);
     let zero = mk(&digit("0"), &mut handles);
     fixed_btn(&zero, 64, h);
     r4.append(&zero);
-    let dot = mk(&ins(".", "Decimal Point [.]", "."), &mut handles);
+    let dot = mk(&ins(".", tr("Decimal Point [.]"), "."), &mut handles);
     fixed_btn(&dot, 64, h);
     r4.append(&dot);
     let xv = menu_button("x", &mut handles, true);
@@ -709,7 +711,7 @@ pub fn programming(base_btn: &MenuButton, word_btn: &MenuButton) -> (gtk::Box, P
     rows45.append(&r4);
     lower.append(&rows45);
     let eq = mk(
-        &Btn { label: "=", tooltip: "Calculate [=]", token: None, caret_back: 0, css: "radix-btn equals" },
+        &Btn { label: "=", tooltip: tr("Calculate [=]"), token: None, caret_back: 0, css: "radix-btn equals" },
         &mut handles,
     );
     eq.set_hexpand(false);
@@ -750,9 +752,9 @@ pub fn conversion(hex: bool, slot: &str) -> (Grid, PadHandles) {
     };
 
     let ctrl = [
-        ("C", "Clear", "clear"),
-        ("⇅", "Swap Units", "swap"),
-        ("⌫", "Backspace", "backspace"),
+        ("C", tr("Clear"), "clear"),
+        ("⇅", tr("Swap Units"), "swap"),
+        ("⌫", tr("Backspace"), "backspace"),
     ];
     for (c, (label, tip, role)) in ctrl.iter().enumerate() {
         let b = gtk::Button::builder().label(*label).tooltip_text(*tip).css_classes(["radix-btn"]).hexpand(true).vexpand(true).height_request(BTN_H).build();
@@ -770,7 +772,7 @@ pub fn conversion(hex: bool, slot: &str) -> (Grid, PadHandles) {
         }
     }
     let b0 = mk(&digit("0"), &mut handles);
-    let bdot = mk(&ins(".", "Decimal Point", "."), &mut handles);
+    let bdot = mk(&ins(".", tr("Decimal Point"), "."), &mut handles);
     grid.attach(&b0, 0, 4, 1, 1);
     grid.attach(&bdot, 1, 4, 1, 1);
     if !slot.is_empty() {
