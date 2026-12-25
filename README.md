@@ -34,7 +34,7 @@ or branding is derived from any other calculator.
 ## Localization
 
 The UI is available in English, Polish, German, French and Spanish.
-The language follows `$APP_LANG` (explicit override) → `LANGUAGE` →
+The language follows `RADIX_LANG` (explicit override) → `LANGUAGE` →
 `LC_ALL` → `LC_MESSAGES` → `LANG` (like gettext); set `RADIX_LANG=pl` (or `de`, `fr`, `es`, `en`) to override it. Strings live in
 `src/i18n.rs` — one match per language, keyed by the English source string,
 with English as the fallback. A locale of C/POSIX disables translations entirely (English), matching gettext. Layout notes for translators: every
