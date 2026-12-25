@@ -5,6 +5,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
+
+use crate::i18n::tr;
+use crate::trf;
 use gtk::glib;
 use gtk::gdk;
 use gtk::gio;
@@ -55,12 +58,12 @@ impl Mode {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Basic => "Basic",
-            Mode::Advanced => "Advanced",
-            Mode::Financial => "Financial",
-            Mode::Programming => "Programming",
-            Mode::Keyboard => "Keyboard",
-            Mode::Conversion => "Conversion",
+            Mode::Basic => tr("Basic"),
+            Mode::Advanced => tr("Advanced"),
+            Mode::Financial => tr("Financial"),
+            Mode::Programming => tr("Programming"),
+            Mode::Keyboard => tr("Keyboard"),
+            Mode::Conversion => tr("Conversion"),
         }
     }
     pub fn width(self) -> i32 {
@@ -218,8 +221,8 @@ impl RadixWindow {
         let undo_btn = gtk::Button::from_icon_name("edit-undo-symbolic");
         let redo_btn = gtk::Button::from_icon_name("edit-redo-symbolic");
         redo_btn.set_sensitive(false);
-        undo_btn.set_tooltip_text(Some("Undo [Ctrl+Z]"));
-        redo_btn.set_tooltip_text(Some("Redo [Ctrl+Shift+Z]"));
+        undo_btn.set_tooltip_text(Some(tr("Undo [Ctrl+Z]")));
+        redo_btn.set_tooltip_text(Some(tr("Redo [Ctrl+Shift+Z]")));
 
         let mode_label = gtk::Label::new(Some(Mode::Basic.label()));
         let chevron = gtk::Image::from_icon_name("pan-down-symbolic");
@@ -270,7 +273,7 @@ impl RadixWindow {
         // ⌫-key glyph, matching the original entry row (E087 zoom).
         let backspace_btn = gtk::Button::from_icon_name("edit-clear-symbolic");
         backspace_btn.add_css_class("flat");
-        backspace_btn.set_tooltip_text(Some("Backspace"));
+        backspace_btn.set_tooltip_text(Some(tr("Backspace")));
         {
             let e = entry.clone();
             backspace_btn.connect_clicked(move |_| e.backspace());
@@ -360,7 +363,7 @@ impl RadixWindow {
 
         // ---- Programming extras (base/word dropdowns live inside the pad
         // grid; the bit panel lives inside the display card above). ----
-        let base_btn = gtk::MenuButton::builder().label("Decimal").build();
+        let base_btn = gtk::MenuButton::builder().label(tr("Decimal")).build();
         let word_btn = gtk::MenuButton::builder().label("64-bit").build();
 
         let stack = gtk::Stack::builder()
@@ -392,10 +395,10 @@ impl RadixWindow {
         // Sections draw the divider lines seen in the original menu
         // (evidence 2026-11-04 18:54:54): New Window | Clear History |
         // Result Format radios | Preferences/Shortcuts/Help | About.
-        let mk = |items: &[(&str, &str)]| {
+        let mk = |items: &[(&'static str, &'static str)]| {
             let sec = gio::Menu::new();
             for (label, action) in items {
-                sec.append(Some(label), Some(action));
+                sec.append(Some(tr(label)), Some(action));
             }
             sec
         };
@@ -406,7 +409,7 @@ impl RadixWindow {
             ("Scientific", "scientific"),
             ("Engineering", "engineering"),
         ] {
-            let item = gio::MenuItem::new(Some(label), None);
+            let item = gio::MenuItem::new(Some(tr(label)), None);
             item.set_action_and_target_value(
                 Some("win.result-format"),
                 Some(&key.to_variant()),
@@ -425,7 +428,7 @@ impl RadixWindow {
             None,
             &mk(&[("New Window", "win.new-window"), ("Clear History", "win.clear-history")]),
         );
-        primary_menu.append_section(Some("Result Format"), &fmt_section);
+        primary_menu.append_section(Some(tr("Result Format")), &fmt_section);
         primary_menu.append_section(
             None,
             &mk(&[
@@ -440,7 +443,7 @@ impl RadixWindow {
         // 20:17:57/20:18:07 menus: New Window | Result Format | … | About).
         let primary_menu_conv = gio::Menu::new();
         primary_menu_conv.append_section(None, &mk(&[("New Window", "win.new-window")]));
-        primary_menu_conv.append_section(Some("Result Format"), &fmt_section);
+        primary_menu_conv.append_section(Some(tr("Result Format")), &fmt_section);
         primary_menu_conv.append_section(
             None,
             &mk(&[
@@ -666,11 +669,12 @@ impl RadixWindow {
                     AngleUnit::Gradians => "Grad",
                 };
                 deg_btn.set_label(name);
-                deg_btn.set_tooltip_text(Some(&format!("Angle Unit: {}", match next {
-                    AngleUnit::Degrees => "Degrees",
-                    AngleUnit::Radians => "Radians",
-                    AngleUnit::Gradians => "Gradians",
-                })));
+                let unit_name = match next {
+                    AngleUnit::Degrees => tr("Degrees"),
+                    AngleUnit::Radians => tr("Radians"),
+                    AngleUnit::Gradians => tr("Gradians"),
+                };
+                deg_btn.set_tooltip_text(Some(&trf!("Angle Unit: {}", unit_name)));
                 w.env.borrow_mut().angle_unit = next;
             });
         }
@@ -810,10 +814,10 @@ impl RadixWindow {
             base_action.connect_activate(move |_, param| {
                 if let Some(s) = param.and_then(|p| p.str()) {
                     let (b, name) = match s {
-                        "bin" => (Base::Bin, "Binary"),
-                        "oct" => (Base::Oct, "Octal"),
-                        "hex" => (Base::Hex, "Hexadecimal"),
-                        _ => (Base::Dec, "Decimal"),
+                        "bin" => (Base::Bin, tr("Binary")),
+                        "oct" => (Base::Oct, tr("Octal")),
+                        "hex" => (Base::Hex, tr("Hexadecimal")),
+                        _ => (Base::Dec, tr("Decimal")),
                     };
                     if let Some(p) = param {
                         act.set_state(p);
@@ -864,10 +868,10 @@ impl RadixWindow {
         // Menus for the programming dropdowns.
         let base_menu = gio::Menu::new();
         for (label, key) in [
-            ("Binary", "bin"),
-            ("Octal", "oct"),
-            ("Decimal", "dec"),
-            ("Hexadecimal", "hex"),
+            (tr("Binary"), "bin"),
+            (tr("Octal"), "oct"),
+            (tr("Decimal"), "dec"),
+            (tr("Hexadecimal"), "hex"),
         ] {
             let item = gio::MenuItem::new(Some(label), None);
             item.set_action_and_target_value(Some("win.base"), Some(&key.to_variant()));
@@ -1237,13 +1241,16 @@ impl RadixWindow {
         // Owner-directed mode-switch animations (2026-12-15; docs/14
         // follow-up): same-width switches animate (keypad stack slides
         // carousel-style, calc/conversion stack crossfades), while
-        // width-changing switches stay instant — a stack transition across
-        // a resize would stretch the outgoing pad at the new width for
-        // half the animation, and the reference app also resizes instantly
-        // on those edges (doc 17). Disabled during startup restore via
-        // mode_animations.
-        let animated = self.mode_animations.get() && cur.width() == mode.width();
-        self.stack.set_transition_type(if animated {
+        // width-changing switches used to stay instant; the owner reported
+        // they still felt unanimated (2026-12-16). Those edges switch
+        // instantly and fade the whole stack in at the final geometry
+        // (below): a crossfade across the resize stretches the outgoing
+        // pad, and a tick-driven width morph cannot work because the
+        // window follows the new pad's natural width immediately.
+        // Disabled during startup restore via mode_animations.
+        let animated = self.mode_animations.get();
+        let width_change = cur.width() != mode.width();
+        self.stack.set_transition_type(if animated && !width_change {
             gtk::StackTransitionType::Crossfade
         } else {
             gtk::StackTransitionType::None
@@ -1265,7 +1272,7 @@ impl RadixWindow {
             // needed. Releasing here also keeps a stale timer from clearing
             // a lock owned by a newer switch (generation guard there).
             self.keypad_stack.set_size_request(-1, -1);
-            if animated {
+            if animated && !width_change {
                 let rank = |m: Mode| Mode::all().iter().position(|x| *x == m).unwrap_or(0);
                 // SlideLeftRight follows stack-child order, in which the
                 // Keyboard page is inserted first; explicit SlideLeft/
@@ -1316,6 +1323,29 @@ impl RadixWindow {
             &self.primary_menu
         }));
         self.window.set_default_size(mode.width(), DEFAULT_H);
+        if animated && width_change {
+            // Fade the stack in at the final geometry over 200 ms
+            // (ease-out cubic), generation-guarded: a rapid re-switch
+            // stops this tick and owns the opacity from there.
+            self.stack.set_opacity(0.0);
+            let w = self.clone();
+            let start = std::time::Instant::now();
+            glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+                if w.mode_switch_gen.get() != switch_gen {
+                    return glib::ControlFlow::Break;
+                }
+                let t = (start.elapsed().as_millis() as f64 / 200.0).min(1.0);
+                if t >= 1.0 {
+                    w.stack.set_opacity(1.0);
+                    return glib::ControlFlow::Break;
+                }
+                let eased = 1.0 - (1.0 - t).powi(3);
+                w.stack.set_opacity(eased);
+                glib::ControlFlow::Continue
+            });
+        } else {
+            self.stack.set_opacity(1.0);
+        }
     }
 
     /// Entry placement per the 2026-11-04 18:5x evidence batch: the entry
@@ -1350,11 +1380,11 @@ impl RadixWindow {
                         self.entry.show_result(&factors.join("×"));
                         return;
                     }
-                    None => "Too large to factorize".to_string(),
+                    None => tr("Too large to factorize").to_string(),
                 },
-                _ => "Factorization needs a positive integer".to_string(),
+                _ => tr("Factorization needs a positive integer").to_string(),
             },
-            Err(_) => "Cannot factorize the current expression".to_string(),
+            Err(_) => tr("Cannot factorize the current expression").to_string(),
         };
         self.message.set_text(&outcome);
         self.message.set_visible(true);
@@ -1753,11 +1783,11 @@ impl RadixWindow {
 
 pub fn prose_for(kind: &ErrorKind) -> Option<&'static str> {
     match kind {
-        ErrorKind::DivisionByZero => Some("Division by zero is undefined"),
+        ErrorKind::DivisionByZero => Some(tr("Division by zero is undefined")),
         ErrorKind::TangentUndefined => Some(
-            "Tangent is undefined for angles that are multiples of π (180°) from π/2 (90°)",
+            tr("Tangent is undefined for angles that are multiples of π (180°) from π/2 (90°)"),
         ),
-        ErrorKind::ParseError => Some("Malformed expression"),
+        ErrorKind::ParseError => Some(tr("Malformed expression")),
         _ => None,
     }
 }
@@ -1805,7 +1835,7 @@ fn build_bit_panel() -> (gtk::Box, Vec<gtk::Button>) {
                         .width_request(14)
                         .css_classes(["bit-cell", "flat"])
                         .build();
-                    cell.set_tooltip_text(Some(&format!("Bit {idx} (click to toggle)")));
+                    cell.set_tooltip_text(Some(&trf!("Bit {} (click to toggle)", idx)));
                     cells.push(cell.clone());
                     gb.append(&cell);
                 }

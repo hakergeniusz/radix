@@ -5,6 +5,7 @@ mod data;
 mod dialogs;
 mod entry;
 mod fmt;
+mod i18n;
 mod keypads;
 mod popovers;
 mod persist;

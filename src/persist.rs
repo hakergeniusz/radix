@@ -223,10 +223,10 @@ pub fn restore(w: &std::rc::Rc<RadixWindow>) {
             w.env.borrow_mut().base = base;
             w.fmt.borrow_mut().base = base;
             w.base_btn.set_label(match b {
-                "bin" => "Binary",
-                "oct" => "Octal",
-                "hex" => "Hexadecimal",
-                _ => "Decimal",
+                "bin" => crate::i18n::tr("Binary"),
+                "oct" => crate::i18n::tr("Octal"),
+                "hex" => crate::i18n::tr("Hexadecimal"),
+                _ => crate::i18n::tr("Decimal"),
             });
         }
         w.rerender_history();

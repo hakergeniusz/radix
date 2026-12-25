@@ -31,6 +31,17 @@ or branding is derived from any other calculator.
 - Light/dark themes with live re-theme, keyboard shortcuts throughout,
   clipboard, character-level undo/redo.
 
+## Localization
+
+The UI is available in English, Polish, German, French and Spanish.
+The language follows `RADIX_LANG` (explicit override) → `LANGUAGE` →
+`LC_ALL` → `LC_MESSAGES` → `LANG` (like gettext); set `RADIX_LANG=pl` (or `de`, `fr`, `es`, `en`) to override it. Strings live in
+`src/i18n.rs` — one match per language, keyed by the English source string,
+with English as the fallback. A locale of C/POSIX disables translations entirely (English), matching gettext. Layout notes for translators: every
+translation must keep the same `{}` placeholders in the same order as the
+English source. Unit and currency name tables and the engine's constant
+catalog are not translated (they are data, not UI chrome).
+
 ## Building
 
 Requirements: Rust ≥ 1.85, GTK4 ≥ 4.14, libadwaita ≥ 1.5, `pkg-config`.

@@ -1,8 +1,20 @@
 [Desktop Entry]
 Name=Radix
 GenericName=Calculator
+GenericName[pl]=Kalkulator
+GenericName[de]=Taschenrechner
+GenericName[fr]=Calculatrice
+GenericName[es]=Calculadora
 Comment=Perform arithmetic, scientific and conversion calculations
+Comment[pl]=Obliczenia arytmetyczne, naukowe i przeliczenia jednostek
+Comment[de]=Arithmetische, wissenschaftliche und Umrechnungsberechnungen
+Comment[fr]=Calculs arithmétiques, scientifiques et de conversion
+Comment[es]=Cálculos aritméticos, científicos y de conversión
 Keywords=calculation;arithmetic;scientific;financial;
+Keywords[pl]=obliczenia;arytmetyka;naukowy;finanse;
+Keywords[de]=Rechnen;Arithmetik;wissenschaftlich;Finanz;
+Keywords[fr]=calcul;arithmétique;scientifique;financier;
+Keywords[es]=cálculo;aritmética;científico;financiero;
 Exec=radix
 Icon=io.github.hakergeniusz.Radix
 Terminal=false
