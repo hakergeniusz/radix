@@ -27,7 +27,7 @@ pub struct State {
     pub conv_cat: u32 = 7u32
     pub conv_from: str = "Kilometers"
     pub conv_to: str = "Miles"
-    pub vars: Vec<(str, f64)> = []
+    pub env: Env = Env {}
     pub pad_rows: Vec<PadRow> = []
     pub settings_open: bool = false
     pub color_scheme: u32 = 0u32
@@ -195,30 +195,28 @@ priv fn persist_state(s: State) needs { std.sys.Fs, std.sys.Env } {
     let _ = save_state(saved)
 }
 
-priv fn format_value(v: f64, s: State) -> str {
-    if s.mode == 3u32 && s.base != 10u32 {
-        return to_base(mut v.to_u64(), s.base)
-    }
-    match s.format_id {
-        1u32 => plain(v, s.decimals, s.trailing, s.group),
-        2u32 => sci(v, s.decimals, s.trailing),
-        _ => automatic(v, s.decimals, s.trailing, s.group),
-    }
+priv fn display_value(h: i64, s: State) -> str needs { Num } {
+    let base = if s.mode == 3u32 { s.base } else { 10u32 }
+    format_value(h, s.format_id, s.decimals, s.trailing, s.group, base)
 }
 
-priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env } {
+priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
     let expr = s.entry.trim()
     if expr.is_empty() { return }
-    let ev = eval(expr, Ctx { angle: s.angle, word_bits: s.word_bits, vars: s.vars.clone() })
+    s.env.angle = s.angle
+    s.env.word_bits = s.word_bits
+    s.env.base = if s.mode == 3u32 { s.base } else { 10u32 }
+    let env_copy = s.env.clone()
+    let ev = evaluate(expr, env_copy)
     if !ev.ok {
         s.result = if ev.err.is_empty() { "Error" } else { ev.err.clone() }
         return
     }
-    s.vars = ev.vars.clone()
+    s.env = ev.env
     let out = if s.mode == 4u32 {
-        convert(s.conv_cat, s.conv_from, s.conv_to, ev.val, s.decimals, s.trailing, s.group, [])
+        convert(s.conv_cat, s.conv_from, s.conv_to, to_double(ev.val), s.decimals, s.trailing, s.group, [])
     } else {
-        format_value(ev.val, s)
+        display_value(ev.val, s)
     }
     s.result = out.clone()
     let _ = try { s.history.insert(0u64, (expr.clone(), out))? } catch { std.NotFound { .. } => () }
@@ -229,7 +227,7 @@ priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env } {
 }
 
 priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
-    needs { std.sys.Fs, std.sys.Env } {
+    needs { std.sys.Fs, std.sys.Env, Num } {
     if action == "equals" {
         compute(mut s)
     } else if action == "clear" {
@@ -398,7 +396,7 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) {
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
-    needs { std.sys.Fs, std.sys.Env } {
+    needs { std.sys.Fs, std.sys.Env, Num } {
     match move msg {
         .Key { token } => {
             if token == "( )" { s.entry.push("(") }
@@ -475,7 +473,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
 }
 
 pub fn main() -> u8 needs { std.sys.Host } fails { gobject.GError } {
-    provide { gobject.Sys, gtk.Sys, adw.Sys } {
+    provide { gobject.Sys, gtk.Sys, adw.Sys, Num } {
         let st = State.init()
         let cfg = adw.app.RunConfig {
             app_id: BLOOD_APP_ID,

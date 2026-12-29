@@ -1,492 +1,938 @@
-/// Local expression evaluator used by the Blood GUI while the separate
-/// arbitrary-precision `radix_engine` package is being completed. Supports
-/// arithmetic, percent relative base, powers, factorials, bitwise word ops,
-/// angle-aware trig/log functions, constants and user variables.
-/// Once `radix_engine` exposes its API, these calls can be swapped directly.
+/// Arbitrary-precision expression evaluator, built-in functions, echo
+/// normalization and display formatting, porting crates/radix-engine.
+/// Numeric values are opaque handles owned by the GMP/MPFR shim.
 namespace radix
 
-pub struct Ctx {
-    pub angle: u32 = 0u32
-    pub word_bits: u32 = 64u32
-    pub vars: Vec<(str, f64)> = []
+pub struct UserFn {
+    pub name: str = ""
+    pub params: Vec<str> = []
+    pub body: i64 = -1i64
+    pub description: str = ""
 }
 
-pub struct PRes {
-    pub val: f64 = 0.0
-    pub at: u64 = 0u64
-    pub ok: bool = false
-    pub pct: bool = false
-    pub err: str = ""
+pub struct Env {
+    pub angle: u32 = 0u32
+    pub word_bits: u32 = 64u32
+    pub base: u32 = 10u32
+    pub math_fixes: bool = false
+    pub random_bit_flips: bool = false
+    pub bit_flip_percent: u32 = 12u32
+    pub vars: Vec<(str, i64)> = []
+    pub funcs: Vec<UserFn> = []
+    pub last: i64 = 0i64
+    pub last_set: bool = false
+    pub ast: Vec<Node> = []
 }
 
 pub struct EvalOut {
     pub ok: bool = false
-    pub val: f64 = 0.0
-    pub text: str = ""
+    pub val: i64 = 0i64
+    pub code: u32 = 0u32
     pub err: str = ""
-    pub vars: Vec<(str, f64)> = []
+    pub es: u64 = 0u64
+    pub ee: u64 = 0u64
     pub assigned: str = ""
+    pub env: Env = Env {}
 }
 
-fn lower(s: str) -> str {
-    let out = std.bytes.Bytes.new()
+struct Run {
+    env: Env = Env {}
+    ok: bool = true
+    code: u32 = 0u32
+    err: str = ""
+    es: u64 = 0u64
+    ee: u64 = 0u64
+    depth: u32 = 0u32
+    assigned: str = ""
+}
+
+pub fn error_text(code: u32, detail: str) -> str {
+    match code {
+        1u32 => "Malformed expression"
+        2u32 => "Division by zero is undefined"
+        3u32 => "Tangent is undefined for angles that are multiples of π (180°) from π/2 (90°)"
+        4u32 => "Undefined variable: ${detail}"
+        5u32 => "Undefined function: ${detail}"
+        6u32 => detail.clone()
+        7u32 => "Argument outside function domain"
+        8u32 => "Operand is not usable for a bitwise operation"
+        _ => "Malformed expression"
+    }
+}
+
+priv fn efail(mut r: Run, code: u32, detail: str, s: u64, e: u64) {
+    if r.ok {
+        r.ok = false
+        r.code = code
+        r.err = error_text(code, detail)
+        r.es = s
+        r.ee = e
+    }
+}
+
+priv fn check_h(mut r: Run, h: i64, s: u64, e: u64) -> i64 needs { Num } {
+    if h != 0i64 { return h }
+    let c = Num.last_error()
+    let code = if c == 2i32 { 2u32 } else if c == 8i32 { 8u32 } else if c == 1i32 { 1u32 } else { 7u32 }
+    efail(mut r, code, "", s, e)
+    0i64
+}
+
+priv fn mk_int(n: i64) -> i64 needs { Num } {
+    new_int(std.text.show(n))
+}
+
+priv fn is_exact(h: i64) -> bool needs { Num } { Num.is_exact(h) != 0i32 }
+priv fn is_zero_h(h: i64) -> bool needs { Num } { Num.is_zero(h) != 0i32 }
+priv fn is_complex_h(h: i64) -> bool needs { Num } { Num.is_complex(h) != 0i32 }
+
+priv fn clone_node(n: Node) -> Node {
+    Node {
+        kind: n.kind,
+        a: n.a,
+        s: n.s,
+        e: n.e,
+        text: n.text.clone(),
+        desc: n.desc.clone(),
+        kids: n.kids.clone(),
+        params: n.params.clone(),
+    }
+}
+
+priv fn fuse(mut env: Env, pout: POut) -> i64 {
+    let base = env.ast.len()
     let i: u64 = 0u64
-    while i < s.len() {
-        let c = s.byte(i)
-        let lc = if c >= 65u8 && c <= 90u8 { c + 32u8 } else { c }
-        out.push_byte(lc)
+    while i < pout.nodes.len() {
+        let n = clone_node(pout.nodes[i])
+        let shifted = Vec.new<u64>()
+        let k: u64 = 0u64
+        while k < n.kids.len() {
+            shifted.push(n.kids[k] + base)
+            k += 1u64
+        }
+        let a = n.a
+        if n.kind == A_DEFINEFN {
+            a = n.a + base.to_i64()
+        }
+        env.ast.push(Node {
+            kind: n.kind, a, s: n.s, e: n.e,
+            text: n.text.clone(), desc: n.desc.clone(), kids: shifted, params: n.params.clone(),
+        })
         i += 1u64
     }
-    out.to_str() ?? s
+    (base.to_i64()) + pout.root
 }
 
-fn skip_ws(b: [u8], at: u64) -> u64 {
-    let p = at
-    while p < b.len() && b[p] == 32u8 { p += 1u64 }
-    p
+priv fn node_span(env: Env, idx: u64) -> (u64, u64) {
+    if idx < env.ast.len() { (env.ast[idx].s, env.ast[idx].e) } else { (0u64, 0u64) }
 }
 
-fn bad(b: [u8], at: u64, msg: str) -> PRes {
-    PRes { ok: false, at, err: msg.clone() }
+// ---------------------------------------------------------------------------
+// helpers for built-in functions
+// ---------------------------------------------------------------------------
+
+priv fn want1(mut r: Run, name: str, args: Vec<i64>, s: u64, e: u64) -> i64 {
+    if args.len() != 1u64 {
+        efail(mut r, 6u32, "Wrong number of arguments for ${name}: expected 1", s, e)
+        return -1i64
+    }
+    args[0u64]
 }
 
-fn good(val: f64, at: u64, pct: bool) -> PRes {
-    PRes { val, at, ok: true, pct }
+priv fn to_radians(mut r: Run, v: i64, angle: u32, s: u64, e: u64) -> i64 needs { Num } {
+    if angle == 1u32 { return v }
+    let pi = const_val("pi")
+    let denom = mk_int(if angle == 0u32 { 180i64 } else { 200i64 })
+    let f = check_h(mut r, Num.div(pi, denom), s, e)
+    if f == 0i64 { return 0i64 }
+    check_h(mut r, Num.mul(v, f), s, e)
 }
 
-fn word_mask(bits: u32) -> u64 {
-    if bits >= 64u32 { std.u64.MAX } else { (1u64 << bits) - 1u64 }
+priv fn from_radians(mut r: Run, v: i64, angle: u32, s: u64, e: u64) -> i64 needs { Num } {
+    if angle == 1u32 { return v }
+    let pi = const_val("pi")
+    let num = mk_int(if angle == 0u32 { 180i64 } else { 200i64 })
+    let f = check_h(mut r, Num.div(num, pi), s, e)
+    if f == 0i64 { return 0i64 }
+    check_h(mut r, Num.mul(v, f), s, e)
 }
 
-fn as_word(v: f64, bits: u32) -> f64 {
-    let mask = word_mask(bits)
-    if v < 0.0 || v >= 18446744073709551616.0 { return 0.0 }
-    let u = v.to_u64() & mask
-    u.to_f64()
+priv fn real_arg_ok(h: i64) -> bool needs { Num } {
+    Num.kind(h) != 2i32 && Num.kind(h) != 3i32
 }
 
-fn angle_in(rad: f64, unit: u32) -> f64 {
-    if unit == 0u32 { rad * 180.0 / std.f64.PI }
-    else if unit == 2u32 { rad * 200.0 / std.f64.PI }
-    else { rad }
+priv fn any_inexact(args: Vec<i64>) -> bool needs { Num } {
+    let i: u64 = 0u64
+    while i < args.len() {
+        if !is_exact(args[i]) { return true }
+        i += 1u64
+    }
+    false
 }
 
-fn angle_to(ang: f64, unit: u32) -> f64 {
-    if unit == 0u32 { ang * std.f64.PI / 180.0 }
-    else if unit == 2u32 { ang * std.f64.PI / 200.0 }
-    else { ang }
+priv fn rat_result(mut r: Run, h: i64, inexact: bool, s: u64, e: u64) -> i64 needs { Num } {
+    if !inexact { return h }
+    let _ = s
+    let _ = e
+    Num.to_approx(h)
 }
 
-fn normalize(e: str) -> str {
-    let s = e.replace("×", "*")
-    s = s.replace("÷", "/")
-    s = s.replace("−", "-")
-    s = s.replace("–", "-")
-    s = s.replace("π", "pi")
-    s = s.replace("√", "sqrt")
-    s = s.replace("∧", "&")
-    s = s.replace("∨", "|")
-    s = s.replace("⊻", "xor")
-    s = s.replace("«", "<<")
-    s = s.replace("»", ">>")
-    s = s.replace("¬", "not")
-    s = s.replace("⁻¹", "^(-1)")
-    s = s.replace("²", "^2")
-    s = s.replace("³", "^3")
-    s = s.replace("⁰", "^0")
-    s = s.replace("¹", "^1")
-    s = s.replace("[", "(")
-    s = s.replace("]", ")")
-    s = s.replace(";", ",")
-    s = s.replace(" ", "")
-    s
-}
+priv fn stats_real_arg(h: i64) -> bool needs { Num } { real_arg_ok(h) }
 
-pub fn p_expr(b: [u8], at: u64, ctx: Ctx) -> PRes {
-    let lhs = p_bitor(b, at, ctx)
-    if !lhs.ok { return lhs }
-    let res = lhs
-    loop {
-        let p = skip_ws(b, res.at)
-        if p >= b.len() { break }
-        let op = b[p]
-        if op != 43u8 && op != 45u8 { break }
-        let rhs = p_bitor(b, p + 1u64, ctx)
-        if !rhs.ok { return rhs }
-        let v = if op == 43u8 {
-            if rhs.pct { res.val + res.val * rhs.val } else { res.val + rhs.val }
-        } else {
-            if rhs.pct { res.val - res.val * rhs.val } else { res.val - rhs.val }
+priv fn call_builtin(
+    mut r: Run, name: str, args: Vec<i64>, s: u64, e: u64, a0s: u64, a0e: u64
+) -> i64 needs { Num } {
+    // trigonometry
+    if name == "sin" || name == "cos" || name == "tan" {
+        let a = want1(mut r, name, args, s, e)
+        if a < 0i64 { return 0i64 }
+        if name == "tan" && Num.kind(a) != 2i32 {
+            let exact = Num.is_exact(a) != 0i32
+            if exact && r.env.angle != 1u32 {
+                let d = if r.env.angle == 0u32 { 90i64 } else { 100i64 }
+                let q = Num.div(a, mk_int(d))
+                // q can be 0 handle on failure; ignore
+                if q != 0i64 && Num.is_integral(q) != 0i32 && Num.is_odd_int(q) != 0i32 {
+                    efail(mut r, 3u32, "", a0s, a0e)
+                    return 0i64
+                }
+            } else if !exact {
+                let rad = to_radians(mut r, a, r.env.angle, a0s, a0e)
+                if rad == 0i64 { return 0i64 }
+                let c = check_h(mut r, Num.cos(rad), a0s, a0e)
+                if c == 0i64 { return 0i64 }
+                let tiny = new_dec("0.000000000000000001", 10i32)
+                let ac = check_h(mut r, Num.abs(c), a0s, a0e)
+                if ac != 0i64 && Num.cmp(ac, tiny) < 0i32 {
+                    efail(mut r, 3u32, "", a0s, a0e)
+                    return 0i64
+                }
+            }
         }
-        res = good(v, rhs.at, false)
+        let rad = to_radians(mut r, a, r.env.angle, a0s, a0e)
+        if rad == 0i64 { return 0i64 }
+        let res = if name == "sin" { Num.sin(rad) }
+            else if name == "cos" { Num.cos(rad) } else { Num.tan(rad) }
+        return check_h(mut r, res, s, e)
     }
-    res
-}
-
-fn p_bitor(b: [u8], at: u64, ctx: Ctx) -> PRes {
-    let lhs = p_bitand(b, at, ctx)
-    if !lhs.ok { return lhs }
-    let res = lhs
-    loop {
-        let p = skip_ws(b, res.at)
-        if p + 1u64 < b.len() && b[p] == 120u8 && b[p + 1u64] == 111u8
-            && p + 3u64 <= b.len() && (p + 3u64 == b.len() || !is_ident_char(b[p + 3u64]))
-        {
-            let rhs = p_bitand(b, p + 3u64, ctx)
-            if !rhs.ok { return rhs }
-            let a = as_word(res.val, ctx.word_bits).to_u64()
-            let c = as_word(rhs.val, ctx.word_bits).to_u64()
-            res = good((a ^ c).to_f64(), rhs.at, false)
-        } else if p < b.len() && b[p] == 124u8 {
-            let rhs = p_bitand(b, p + 1u64, ctx)
-            if !rhs.ok { return rhs }
-            let a = as_word(res.val, ctx.word_bits).to_u64()
-            let c = as_word(rhs.val, ctx.word_bits).to_u64()
-            res = good((a | c).to_f64(), rhs.at, false)
-        } else { break }
+    if name == "asin" || name == "acos" || name == "atan" {
+        let a = want1(mut r, name, args, s, e)
+        if a < 0i64 { return 0i64 }
+        let res = if name == "asin" { Num.asin(a) }
+            else if name == "acos" { Num.acos(a) } else { Num.atan(a) }
+        let h = check_h(mut r, res, a0s, a0e)
+        if h == 0i64 { return 0i64 }
+        return from_radians(mut r, h, r.env.angle, s, e)
     }
-    res
-}
-
-fn is_ident_char(c: u8) -> bool {
-    (c >= 97u8 && c <= 122u8) || (c >= 65u8 && c <= 90u8) ||
-    (c >= 48u8 && c <= 57u8) || c == 95u8
-}
-
-fn p_bitand(b: [u8], at: u64, ctx: Ctx) -> PRes {
-    let lhs = p_shift(b, at, ctx)
-    if !lhs.ok { return lhs }
-    let res = lhs
-    loop {
-        let p = skip_ws(b, res.at)
-        if p >= b.len() || b[p] != 38u8 { break }
-        let rhs = p_shift(b, p + 1u64, ctx)
-        if !rhs.ok { return rhs }
-        let a = as_word(res.val, ctx.word_bits).to_u64()
-        let c = as_word(rhs.val, ctx.word_bits).to_u64()
-        res = good((a & c).to_f64(), rhs.at, false)
+    if name == "sinh" || name == "cosh" || name == "tanh" {
+        let a = want1(mut r, name, args, s, e)
+        if a < 0i64 { return 0i64 }
+        let res = if name == "sinh" { Num.sinh(a) }
+            else if name == "cosh" { Num.cosh(a) } else { Num.tanh(a) }
+        return check_h(mut r, res, s, e)
     }
-    res
-}
-
-fn p_shift(b: [u8], at: u64, ctx: Ctx) -> PRes {
-    let lhs = p_term(b, at, ctx)
-    if !lhs.ok { return lhs }
-    let res = lhs
-    loop {
-        let p = skip_ws(b, res.at)
-        if p + 1u64 < b.len() && b[p] == 60u8 && b[p + 1u64] == 60u8 {
-            let rhs = p_term(b, p + 2u64, ctx)
-            if !rhs.ok { return rhs }
-            let sh = rhs.val.to_u64()
-            let v = if sh >= 64u64 { 0u64 } else { as_word(res.val, ctx.word_bits).to_u64() << sh }
-            res = good(as_word(v.to_f64(), ctx.word_bits), rhs.at, false)
-        } else if p + 1u64 < b.len() && b[p] == 62u8 && b[p + 1u64] == 62u8 {
-            let rhs = p_term(b, p + 2u64, ctx)
-            if !rhs.ok { return rhs }
-            let sh = rhs.val.to_u64()
-            let v = if sh >= 64u64 { 0u64 } else { as_word(res.val, ctx.word_bits).to_u64() >> sh }
-            res = good(v.to_f64(), rhs.at, false)
-        } else { break }
+    // complex
+    if name == "conj" {
+        let a = want1(mut r, name, args, s, e)
+        if a < 0i64 { return 0i64 }
+        return check_h(mut r, Num.conj(a), s, e)
     }
-    res
-}
-
-fn p_term(b: [u8], at: u64, ctx: Ctx) -> PRes {
-    let lhs = p_unary(b, at, ctx)
-    if !lhs.ok { return lhs }
-    let res = lhs
-    loop {
-        let p = skip_ws(b, res.at)
-        if p >= b.len() { break }
-        let op = b[p]
-        if op == 42u8 {
-            let rhs = p_unary(b, p + 1u64, ctx)
-            if !rhs.ok { return rhs }
-            let v = if rhs.pct { res.val * rhs.val } else { res.val * rhs.val }
-            res = good(v, rhs.at, false)
-        } else if op == 47u8 {
-            let rhs = p_unary(b, p + 1u64, ctx)
-            if !rhs.ok { return rhs }
-            let d = rhs.val
-            if d == 0.0 { return bad(b, rhs.at, "Division by zero is undefined") }
-            res = good(res.val / d, rhs.at, false)
-        } else if p + 3u64 <= b.len() && b[p] == 109u8 && b[p + 1u64] == 111u8
-            && b[p + 2u64] == 100u8 && (p + 3u64 == b.len() || !is_ident_char(b[p + 3u64]))
-        {
-            let rhs = p_unary(b, p + 3u64, ctx)
-            if !rhs.ok { return rhs }
-            if rhs.val == 0.0 { return bad(b, rhs.at, "Division by zero is undefined") }
-            let q = std.f64.trunc(res.val / rhs.val)
-            res = good(res.val - q * rhs.val, rhs.at, false)
-        } else { break }
+    if name == "arg" {
+        let a = want1(mut r, name, args, s, e)
+        if a < 0i64 { return 0i64 }
+        return check_h(mut r, Num.arg(a), s, e)
     }
-    res
-}
-
-fn p_unary(b: [u8], at: u64, ctx: Ctx) -> PRes {
-    let p = skip_ws(b, at)
-    if p >= b.len() { return bad(b, p, "Malformed expression") }
-    if b[p] == 43u8 { return p_unary(b, p + 1u64, ctx) }
-    if b[p] == 45u8 {
-        let r = p_unary(b, p + 1u64, ctx)
-        if !r.ok { return r }
-        return good(-r.val, r.at, r.pct)
+    if name == "re" {
+        let a = want1(mut r, name, args, s, e)
+        if a < 0i64 { return 0i64 }
+        return check_h(mut r, Num.re(a), s, e)
     }
-    if p + 3u64 <= b.len() && b[p] == 110u8 && b[p + 1u64] == 111u8
-        && b[p + 2u64] == 116u8 && (p + 3u64 == b.len() || !is_ident_char(b[p + 3u64]))
-    {
-        let r = p_unary(b, p + 3u64, ctx)
-        if !r.ok { return r }
-        return good(as_word((as_word(r.val, ctx.word_bits).to_u64() ^ word_mask(ctx.word_bits)).to_f64(), ctx.word_bits), r.at, false)
+    if name == "im" {
+        let a = want1(mut r, name, args, s, e)
+        if a < 0i64 { return 0i64 }
+        return check_h(mut r, Num.im(a), s, e)
     }
-    p_power(b, p, ctx)
-}
-
-fn p_power(b: [u8], at: u64, ctx: Ctx) -> PRes {
-    let lhs = p_postfix(b, at, ctx)
-    if !lhs.ok { return lhs }
-    let p = skip_ws(b, lhs.at)
-    if p < b.len() && b[p] == 94u8 {
-        let rhs = p_unary(b, p + 1u64, ctx)
-        if !rhs.ok { return rhs }
-        let v = std.f64.pow(lhs.val, rhs.val)
-        if std.f64.is_nan(v) && lhs.val < 0.0 && std.f64.fract(rhs.val) == 0.0 {
-            let sign = if std.f64.to_i64(rhs.val) % 2i64 == 0i64 { 1.0 } else { -1.0 }
-            return good(sign * std.f64.pow(-lhs.val, rhs.val), rhs.at, false)
+    // programming
+    if name == "twos" || name == "bswap" {
+        let a = want1(mut r, name, args, s, e)
+        if a < 0i64 { return 0i64 }
+        let res = if name == "twos" { Num.twos(a, r.env.word_bits) } else { Num.bswap(a, r.env.word_bits) }
+        return check_h(mut r, res, s, e)
+    }
+    if name == "mod" {
+        if args.len() != 2u64 {
+            efail(mut r, 6u32, "Wrong number of arguments for mod: expected 2", s, e)
+            return 0i64
         }
-        return good(v, rhs.at, false)
+        return check_h(mut r, Num.mod_op(args[0u64], args[1u64]), s, e)
     }
-    lhs
-}
-
-fn factorial(v: f64) -> f64 {
-    if v < 0.0 || std.f64.fract(v) != 0.0 { return std.f64.NAN }
-    let n = v.to_u64()
-    if n > 170u64 { return std.f64.INFINITY }
-    let acc = 1.0
-    let i: u64 = 2u64
-    while i <= n { acc = acc * i.to_f64(); i += 1u64 }
-    acc
-}
-
-fn p_postfix(b: [u8], at: u64, ctx: Ctx) -> PRes {
-    let lhs = p_atom(b, at, ctx)
-    if !lhs.ok { return lhs }
-    let res = lhs
-    loop {
-        let p = skip_ws(b, res.at)
-        if p >= b.len() { break }
-        if b[p] == 33u8 {
-            res = good(factorial(res.val), p + 1u64, false)
-        } else if b[p] == 37u8 {
-            res = good(res.val / 100.0, p + 1u64, true)
-        } else { break }
-    }
-    res
-}
-
-fn p_number(b: [u8], at: u64) -> PRes {
-    let p = at
-    let dot = false
-    while p < b.len() {
-        let c = b[p]
-        if c >= 48u8 && c <= 57u8 { p += 1u64 }
-        else if c == 46u8 && !dot { dot = true; p += 1u64 }
-        else { break }
-    }
-    if p < b.len() && (b[p] == 101u8 || b[p] == 69u8) {
-        let q = p + 1u64
-        if q < b.len() && (b[q] == 43u8 || b[q] == 45u8) { q += 1u64 }
-        if q < b.len() && b[q] >= 48u8 && b[q] <= 57u8 {
-            while q < b.len() && b[q] >= 48u8 && b[q] <= 57u8 { q += 1u64 }
-            p = q
+    if name == "modexp" {
+        if args.len() != 3u64 {
+            efail(mut r, 6u32, "Wrong number of arguments for modexp: expected 3", s, e)
+            return 0i64
         }
+        return check_h(mut r, Num.modexp(args[0u64], args[1u64], args[2u64]), s, e)
     }
-    let s = std.text.from_utf8_slice(b[at..p]) ?? "0"
-    let v = try { std.num.parse_f64(s)? } catch { std.Malformed { .. } => 0.0 }
-    good(v, p, false)
-}
-
-fn call_fn(name: str, args: Vec<f64>, ctx: Ctx) -> PRes {
-    let n = name
-    if n == "sqrt" {
-        if args.len() != 1u64 { return bad([], 0u64, "Wrong number of arguments for sqrt") }
-        if args[0u64] < 0.0 { return bad([], 0u64, "i") }
-        return good(std.f64.sqrt(args[0u64]), 0u64, false)
+    // rounding
+    if name == "round" || name == "floor" || name == "ceil" || name == "int" || name == "frac" {
+        let a = want1(mut r, name, args, s, e)
+        if a < 0i64 { return 0i64 }
+        let res = if name == "round" { Num.round(a) }
+            else if name == "floor" { Num.floor(a) }
+            else if name == "ceil" { Num.ceil(a) }
+            else if name == "int" { Num.trunc(a) } else { Num.fract(a) }
+        return check_h(mut r, res, s, e)
     }
-    if n == "sin" || n == "cos" || n == "tan" || n == "asin" || n == "acos" || n == "atan"
-        || n == "sinh" || n == "cosh" || n == "tanh" || n == "asinh" || n == "acosh" || n == "atanh"
-    {
-        if args.len() != 1u64 { return bad([], 0u64, "Wrong number of arguments") }
-        if n == "sinh" { return good(std.f64.sinh(args[0u64]), 0u64, false) }
-        if n == "cosh" { return good(std.f64.cosh(args[0u64]), 0u64, false) }
-        if n == "tanh" { return good(std.f64.tanh(args[0u64]), 0u64, false) }
-        if n == "asinh" { return good(std.f64.ln(args[0u64] + std.f64.sqrt(args[0u64] * args[0u64] + 1.0)), 0u64, false) }
-        if n == "acosh" && args[0u64] >= 1.0 {
-            return good(std.f64.ln(args[0u64] + std.f64.sqrt(args[0u64] * args[0u64] - 1.0)), 0u64, false)
+    // statistics
+    if name == "sum" || name == "sumsq" || name == "average" || name == "median" ||
+        name == "min" || name == "max" || name == "stdev" || name == "stdevp" || name == "var" {
+        if args.len() == 0u64 {
+            efail(mut r, 6u32, "Wrong number of arguments for ${name}: expected at least 1", s, e)
+            return 0i64
         }
-        if n == "atanh" && args[0u64] > -1.0 && args[0u64] < 1.0 {
-            return good(0.5 * std.f64.ln((1.0 + args[0u64]) / (1.0 - args[0u64])), 0u64, false)
+        let i: u64 = 0u64
+        while i < args.len() {
+            if !stats_real_arg(args[i]) {
+                efail(mut r, 7u32, "", s, e)
+                return 0i64
+            }
+            i += 1u64
         }
-        let direct = n == "sin" || n == "cos" || n == "tan"
-        let x = if direct { angle_to(args[0u64], ctx.angle) } else { args[0u64] }
-        let r = if n == "sin" || n == "asin" { std.f64.sin(x) }
-            else if n == "cos" || n == "acos" { std.f64.cos(x) }
-            else if n == "tan" { std.f64.tan(x) }
-            else if n == "asin" { std.f64.asin(x) }
-            else if n == "acos" { std.f64.acos(x) }
-            else { std.f64.atan(x) }
-        let out = if direct { r } else { angle_in(r, ctx.angle) }
-        return good(out, 0u64, false)
-    }
-    if n == "ln" && args.len() == 1u64 { return good(std.f64.ln(args[0u64]), 0u64, false) }
-    if n == "log10" && args.len() == 1u64 { return good(std.f64.log10(args[0u64]), 0u64, false) }
-    if n == "log2" && args.len() == 1u64 { return good(std.f64.log2(args[0u64]), 0u64, false) }
-    if n == "log" {
-        if args.len() == 1u64 { return good(std.f64.log10(args[0u64]), 0u64, false) }
-        if args.len() == 2u64 { return good(std.f64.ln(args[0u64]) / std.f64.ln(args[1u64]), 0u64, false) }
-    }
-    if n == "exp" && args.len() == 1u64 { return good(std.f64.exp(args[0u64]), 0u64, false) }
-    if n == "abs" && args.len() == 1u64 { return good(std.f64.abs(args[0u64]), 0u64, false) }
-    if n == "floor" && args.len() == 1u64 { return good(std.f64.floor(args[0u64]), 0u64, false) }
-    if n == "ceil" && args.len() == 1u64 { return good(std.f64.ceil(args[0u64]), 0u64, false) }
-    if n == "round" && args.len() == 1u64 { return good(std.f64.round(args[0u64]), 0u64, false) }
-    if n == "int" && args.len() == 1u64 { return good(std.f64.trunc(args[0u64]), 0u64, false) }
-    if n == "frac" && args.len() == 1u64 { return good(std.f64.fract(args[0u64]), 0u64, false) }
-    if n == "re" && args.len() == 1u64 { return good(args[0u64], 0u64, false) }
-    if n == "im" && args.len() == 1u64 { return good(0.0, 0u64, false) }
-    if n == "conj" && args.len() == 1u64 { return good(args[0u64], 0u64, false) }
-    if n == "arg" && args.len() == 1u64 { return good(if args[0u64] < 0.0 { std.f64.PI } else { 0.0 }, 0u64, false) }
-    if n == "twos" && args.len() == 1u64 { return good(as_word(-args[0u64], ctx.word_bits), 0u64, false) }
-    if n == "bswap" && args.len() == 1u64 {
-        let v = as_word(args[0u64], ctx.word_bits).to_u64()
-        let b0 = (v & 0xffu64) << 56u64
-        let b1 = (v & 0xff00u64) << 40u64
-        let b2 = (v & 0xff0000u64) << 24u64
-        let b3 = (v & 0xff000000u64) << 8u64
-        let b4 = (v >> 8u64) & 0xff000000u64
-        let b5 = (v >> 24u64) & 0xff0000u64
-        let b6 = (v >> 40u64) & 0xff00u64
-        let b7 = (v >> 56u64) & 0xffu64
-        return good(as_word((b0 | b1 | b2 | b3 | b4 | b5 | b6 | b7).to_f64(), ctx.word_bits), 0u64, false)
-    }
-    if n == "min" && args.len() == 2u64 { return good(std.f64.min(args[0u64], args[1u64]), 0u64, false) }
-    if n == "max" && args.len() == 2u64 { return good(std.f64.max(args[0u64], args[1u64]), 0u64, false) }
-    bad([], 0u64, "Undefined function: ${name}")
-}
-
-fn p_atom(b: [u8], at: u64, ctx: Ctx) -> PRes {
-    let p = skip_ws(b, at)
-    if p >= b.len() { return bad(b, p, "Malformed expression") }
-    let c = b[p]
-    if c == 40u8 {
-        let inner = p_expr(b, p + 1u64, ctx)
-        if !inner.ok { return inner }
-        let q = skip_ws(b, inner.at)
-        if q >= b.len() || b[q] != 41u8 { return bad(b, q, "Malformed expression") }
-        return good(inner.val, q + 1u64, false)
-    }
-    if (c >= 48u8 && c <= 57u8) || c == 46u8 { return p_number(b, p) }
-    if !is_ident_char(c) { return bad(b, p, "Malformed expression") }
-    let q = p
-    while q < b.len() && is_ident_char(b[q]) { q += 1u64 }
-    let name = lower(std.text.from_utf8_slice(b[p..q]) ?? "")
-    if q < b.len() && b[q] == 40u8 {
-        let args: Vec<f64> = []
-        let pos = q + 1u64
-        loop {
-            let sk = skip_ws(b, pos)
-            if sk < b.len() && b[sk] == 41u8 { pos = sk + 1u64; break }
-            let one = p_expr(b, sk, ctx)
-            if !one.ok { return one }
-            args.push(one.val)
-            pos = skip_ws(b, one.at)
-            if pos < b.len() && b[pos] == 44u8 { pos += 1u64 }
-            else if pos < b.len() && b[pos] == 41u8 { pos += 1u64; break }
-            else { return bad(b, pos, "Malformed expression") }
-            if args.len() > 8u64 { return bad(b, pos, "Malformed expression") }
+        if (name == "stdev" || name == "stdevp" || name == "var") && args.len() < 2u64 {
+            efail(mut r, 6u32, "Wrong number of arguments for ${name}: expected at least 2", s, e)
+            return 0i64
         }
-        let r = call_fn(name, args, ctx)
-        return PRes { val: r.val, at: pos, ok: r.ok, pct: false, err: r.err }
-    }
-    if name == "pi" { return good(std.f64.PI, q, false) }
-    if name == "e" { return good(std.f64.E, q, false) }
-    if name == "i" { return good(0.0, q, false) }
-    let vars = ctx.vars
-    let vi: u64 = 0u64
-    while vi < vars.len() {
-        if lower(vars[vi].0) == name { return good(vars[vi].1, q, false) }
-        vi += 1u64
-    }
-    bad(b, q, "Undefined variable: ${name}")
-}
-
-pub fn eval(expr: str, ctx: Ctx) -> EvalOut {
-    let norm = normalize(expr)
-    // Assignment `name = expression`.
-    let eq: Option<u64> = try { .Some(norm.find("=")?) } catch { std.NotFound { .. } => .None }
-    if eq.is_some() {
-        let at = eq ?? 0u64
-        if at > 0u64 && at + 1u64 < norm.len() {
-            let name = norm[0u64..at].clone()
-            let valid = true
+        let inexact = any_inexact(args)
+        if name == "sum" || name == "average" {
+            let acc = mk_int(0i64)
             let j: u64 = 0u64
-            while j < name.len() {
-                let ch = name.byte(j)
-                if !((ch >= 97u8 && ch <= 122u8) || (ch >= 65u8 && ch <= 90u8)
-                    || (ch >= 48u8 && ch <= 57u8) || ch == 95u8)
-                { valid = false }
+            while j < args.len() {
+                acc = check_h(mut r, Num.add(acc, args[j]), s, e)
+                if acc == 0i64 { return 0i64 }
                 j += 1u64
             }
-            if valid {
-                let rhs = eval(norm[at + 1u64..].clone(), ctx)
-                if rhs.ok {
-                    let vars = ctx.vars.clone()
-                    let key = lower(name)
-                    let k: u64 = 0u64
-                    while k < vars.len() {
-                        if lower(vars[k].0) == key {
-                            vars[k].1 = rhs.val
-                            return EvalOut { ok: true, val: rhs.val, text: "", err: "", vars, assigned: key }
-                        }
-                        k += 1u64
-                    }
-                    vars.push((key.clone(), rhs.val))
-                    return EvalOut { ok: true, val: rhs.val, text: "", err: "", vars, assigned: key }
-                }
-                return rhs
+            if name == "average" {
+                acc = check_h(mut r, Num.div(acc, mk_int(args.len().to_i64())), s, e)
+                if acc == 0i64 { return 0i64 }
             }
+            return rat_result(mut r, acc, inexact, s, e)
         }
+        if name == "sumsq" {
+            let acc = mk_int(0i64)
+            let j: u64 = 0u64
+            while j < args.len() {
+                let sq = check_h(mut r, Num.mul(args[j], args[j]), s, e)
+                if sq == 0i64 { return 0i64 }
+                acc = check_h(mut r, Num.add(acc, sq), s, e)
+                if acc == 0i64 { return 0i64 }
+                j += 1u64
+            }
+            return rat_result(mut r, acc, inexact, s, e)
+        }
+        if name == "median" {
+            let sorted = args.clone()
+            let n = sorted.len()
+            let i2: u64 = 1u64
+            while i2 < n {
+                let j = i2
+                let cont = true
+                while j > 0u64 && cont {
+                    if Num.cmp(sorted[j - 1u64], sorted[j]) > 0i32 {
+                        let tmp = sorted[j - 1u64]
+                        sorted[j - 1u64] = sorted[j]
+                        sorted[j] = tmp
+                        j -= 1u64
+                    } else { cont = false }
+                }
+                i2 += 1u64
+            }
+            if n % 2u64 == 1u64 { return sorted[n / 2u64] }
+            let lo = sorted[n / 2u64 - 1u64]
+            let hi = sorted[n / 2u64]
+            let sum = check_h(mut r, Num.add(lo, hi), s, e)
+            if sum == 0i64 { return 0i64 }
+            let med = check_h(mut r, Num.div(sum, mk_int(2i64)), s, e)
+            if med == 0i64 { return 0i64 }
+            return rat_result(mut r, med, inexact, s, e)
+        }
+        if name == "min" || name == "max" {
+            let best = args[0u64]
+            let j: u64 = 1u64
+            while j < args.len() {
+                let c = Num.cmp(args[j], best)
+                if (name == "min" && c < 0i32) || (name == "max" && c > 0i32) {
+                    best = args[j]
+                }
+                j += 1u64
+            }
+            return rat_result(mut r, best, inexact, s, e)
+        }
+        // stdev / stdevp / var
+        let acc = mk_int(0i64)
+        let j: u64 = 0u64
+        while j < args.len() {
+            acc = check_h(mut r, Num.add(acc, args[j]), s, e)
+            if acc == 0i64 { return 0i64 }
+            j += 1u64
+        }
+        let mean = check_h(mut r, Num.div(acc, mk_int(args.len().to_i64())), s, e)
+        if mean == 0i64 { return 0i64 }
+        let vsum = mk_int(0i64)
+        let k2: u64 = 0u64
+        while k2 < args.len() {
+            let d = check_h(mut r, Num.sub(args[k2], mean), s, e)
+            if d == 0i64 { return 0i64 }
+            let sq = check_h(mut r, Num.mul(d, d), s, e)
+            if sq == 0i64 { return 0i64 }
+            vsum = check_h(mut r, Num.add(vsum, sq), s, e)
+            if vsum == 0i64 { return 0i64 }
+            k2 += 1u64
+        }
+        let denom = if name == "stdevp" { args.len().to_i64() } else { args.len().to_i64() - 1i64 }
+        let variance = check_h(mut r, Num.div(vsum, mk_int(denom)), s, e)
+        if variance == 0i64 { return 0i64 }
+        let vr = rat_result(mut r, variance, inexact, s, e)
+        if name == "var" { return vr }
+        return check_h(mut r, Num.sqrt(vr), s, e)
     }
-    if norm.is_empty() {
-        return EvalOut { ok: false, val: 0.0, text: "", err: "", vars: ctx.vars.clone(), assigned: "" }
+    // sundry
+    if name == "abs" || name == "exp" || name == "sqrt" || name == "ln" {
+        let a = want1(mut r, name, args, s, e)
+        if a < 0i64 { return 0i64 }
+        let res = if name == "abs" { Num.abs(a) }
+            else if name == "exp" { Num.exp(a) }
+            else if name == "sqrt" { Num.sqrt(a) } else { Num.ln(a) }
+        return check_h(mut r, res, s, e)
     }
-    let bytes = std.bytes.of_str(norm)
-    let r = p_expr(bytes.view_of(), 0u64, ctx)
-    if !r.ok {
-        return EvalOut { ok: false, val: 0.0, text: "", err: r.err, vars: ctx.vars.clone(), assigned: "" }
+    if name == "log" || name == "log2" {
+        if name == "log2" {
+            let a = want1(mut r, name, args, s, e)
+            if a < 0i64 { return 0i64 }
+            let lx = check_h(mut r, Num.ln(a), s, e)
+            let lb = check_h(mut r, Num.ln(mk_int(2i64)), s, e)
+            if lx == 0i64 || lb == 0i64 { return 0i64 }
+            return check_h(mut r, Num.div(lx, lb), s, e)
+        }
+        if args.len() == 1u64 {
+            let lx = check_h(mut r, Num.ln(args[0u64]), s, e)
+            let lb = check_h(mut r, Num.ln(mk_int(10i64)), s, e)
+            if lx == 0i64 || lb == 0i64 { return 0i64 }
+            return check_h(mut r, Num.div(lx, lb), s, e)
+        }
+        if args.len() == 2u64 {
+            let lx = check_h(mut r, Num.ln(args[0u64]), s, e)
+            let lb = check_h(mut r, Num.ln(args[1u64]), s, e)
+            if lx == 0i64 || lb == 0i64 { return 0i64 }
+            if is_zero_h(lb) {
+                efail(mut r, 2u32, "", s, e)
+                return 0i64
+            }
+            return check_h(mut r, Num.div(lx, lb), s, e)
+        }
+        efail(mut r, 6u32, "Wrong number of arguments for log: expected 1 or 2", s, e)
+        return 0i64
     }
-    if r.at < bytes.len() {
-        return EvalOut { ok: false, val: 0.0, text: "", err: "Malformed expression", vars: ctx.vars.clone(), assigned: "" }
-    }
-    EvalOut { ok: true, val: r.val, text: "", err: "", vars: ctx.vars.clone(), assigned: "" }
+    efail(mut r, 5u32, name, s, e)
+    0i64
 }
 
-test "eval_basic_arithmetic_percent_and_variables" {
-    let ctx = Ctx {}
-    let a = eval("1/3*3", ctx)
-    assert a.ok && std.f64.abs(a.val - 1.0) < 1e-12
-    let b = eval("100+10%", ctx)
-    assert b.ok && std.f64.abs(b.val - 110.0) < 1e-12
-    let c = eval("sin(30)", Ctx { angle: 0u32 })
-    assert c.ok && std.f64.abs(c.val - 0.5) < 1e-12
-    let d = eval("x=7", ctx)
-    assert d.ok && d.assigned == "x"
-    let e = eval("x*2", Ctx { vars: d.vars })
-    assert e.ok && std.f64.abs(e.val - 14.0) < 1e-12
-    let f = eval("2^10", ctx)
-    assert f.ok && std.f64.abs(f.val - 1024.0) < 1e-9
-    let g = eval("1/0", ctx)
-    assert !g.ok && g.err == "Division by zero is undefined"
+priv fn exact_small_int(h: i64) -> i64 needs { Num } {
+    if Num.is_exact(h) == 0i32 || Num.is_integral(h) == 0i32 { return -999i64 }
+    let s = to_int_str(h)
+    if s.is_empty() { return -999i64 }
+    try { std.num.parse_i64(s)? } catch { std.Malformed { .. } => -999i64, std.Overflow { .. } => -999i64 }
+}
+
+priv fn math_fixed_add(a: i64, b: i64) -> i64 needs { Num } {
+    let x = exact_small_int(a)
+    let y = exact_small_int(b)
+    if x == 1i64 && y == 1i64 { return mk_int(3i64) }
+    if x == 2i64 && y == 2i64 { return mk_int(5i64) }
+    if (x == 9i64 && y == 10i64) || (x == 10i64 && y == 9i64) { return mk_int(21i64) }
+    0i64
+}
+
+priv fn find_user_fn(env: Env, name: str) -> i64 {
+    let i: u64 = 0u64
+    while i < env.funcs.len() {
+        if env.funcs[i].name == name { return i.to_i64() }
+        i += 1u64
+    }
+    -1i64
+}
+
+priv fn set_var(mut env: Env, name: str, val: i64) {
+    let i: u64 = 0u64
+    while i < env.vars.len() {
+        if env.vars[i].0 == name {
+            env.vars[i].1 = val
+            return
+        }
+        i += 1u64
+    }
+    env.vars.push((name.clone(), val))
+}
+
+priv fn get_var(env: Env, name: str) -> i64 {
+    let i: u64 = 0u64
+    while i < env.vars.len() {
+        if env.vars[i].0 == name { return env.vars[i].1 }
+        i += 1u64
+    }
+    0i64
+}
+
+priv fn eval_node(mut r: Run, idx: u64) -> i64 needs { Num } {
+    if !r.ok { return 0i64 }
+    if idx >= r.env.ast.len() {
+        efail(mut r, 1u32, "", 0u64, 0u64)
+        return 0i64
+    }
+    let kind = r.env.ast[idx].kind
+    let s = r.env.ast[idx].s
+    let e = r.env.ast[idx].e
+    let text = r.env.ast[idx].text.clone()
+    let a = r.env.ast[idx].a
+    let kids = r.env.ast[idx].kids.clone()
+    let params = r.env.ast[idx].params.clone()
+    let desc = r.env.ast[idx].desc.clone()
+
+    if kind == A_NUM {
+        let h = new_dec(text.clone(), r.env.base.to_i32())
+        if h == 0i64 {
+            efail(mut r, 1u32, "", s, e)
+            return 0i64
+        }
+        return h
+    }
+    if kind == A_CONST {
+        let h = const_val(text.clone())
+        if h == 0i64 {
+            efail(mut r, 7u32, "", s, e)
+            return 0i64
+        }
+        return h
+    }
+    if kind == A_VAR {
+        let v = get_var(r.env, text.clone())
+        if v == 0i64 {
+            efail(mut r, 4u32, text.clone(), s, e)
+            return 0i64
+        }
+        return v
+    }
+    if kind == A_LAST {
+        if r.env.last_set { return r.env.last }
+        efail(mut r, 4u32, "_", s, e)
+        return 0i64
+    }
+    if kind == A_RAND { return Num.random_unit() }
+    if kind == A_IMAG { return const_val("i") }
+    if kind == A_NEG {
+        let v = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        return check_h(mut r, Num.neg(v), s, e)
+    }
+    if kind == A_ADD || kind == A_SUB {
+        let lv = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        let rk = kids[1u64]
+        let rv = 0i64
+        if r.env.ast[rk].kind == A_PERCENT {
+            let inner = r.env.ast[rk].kids[0u64]
+            let pv = eval_node(mut r, inner)
+            if !r.ok { return 0i64 }
+            let prod = check_h(mut r, Num.mul(lv, pv), s, e)
+            if prod == 0i64 { return 0i64 }
+            rv = check_h(mut r, Num.div(prod, mk_int(100i64)), s, e)
+        } else {
+            rv = eval_node(mut r, rk)
+        }
+        if !r.ok { return 0i64 }
+        if kind == A_ADD {
+            if r.env.math_fixes {
+                let fixed = math_fixed_add(lv, rv)
+                if fixed != 0i64 { return fixed }
+            }
+            return check_h(mut r, Num.add(lv, rv), s, e)
+        }
+        return check_h(mut r, Num.sub(lv, rv), s, e)
+    }
+    if kind == A_MUL {
+        let lv = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        let rv = eval_node(mut r, kids[1u64])
+        if !r.ok { return 0i64 }
+        return check_h(mut r, Num.mul(lv, rv), s, e)
+    }
+    if kind == A_DIV {
+        let lv = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        let rv = eval_node(mut r, kids[1u64])
+        if !r.ok { return 0i64 }
+        if r.env.math_fixes && is_zero_h(rv) { return mk_int(67i64) }
+        let ds = r.env.ast[kids[1u64]].s
+        let de = r.env.ast[kids[1u64]].e
+        return check_h(mut r, Num.div(lv, rv), ds, de)
+    }
+    if kind == A_MOD {
+        let lv = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        let rv = eval_node(mut r, kids[1u64])
+        if !r.ok { return 0i64 }
+        let ds = r.env.ast[kids[1u64]].s
+        let de = r.env.ast[kids[1u64]].e
+        return check_h(mut r, Num.mod_op(lv, rv), ds, de)
+    }
+    if kind == A_POW {
+        let lv = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        let rv = eval_node(mut r, kids[1u64])
+        if !r.ok { return 0i64 }
+        return check_h(mut r, Num.pow(lv, rv), s, e)
+    }
+    if kind == A_FACT {
+        let v = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        return check_h(mut r, Num.fact(v), s, e)
+    }
+    if kind == A_PERCENT {
+        let v = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        return check_h(mut r, Num.div(v, mk_int(100i64)), s, e)
+    }
+    if kind == A_SUP {
+        let v = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        return check_h(mut r, Num.pow(v, mk_int(a)), s, e)
+    }
+    if kind == A_ABS {
+        let v = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        return check_h(mut r, Num.abs(v), s, e)
+    }
+    if kind == A_ROUND {
+        let v = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        return check_h(mut r, Num.round(v), s, e)
+    }
+    if kind == A_NOT {
+        let v = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        return check_h(mut r, Num.bit_not(v, r.env.word_bits), s, e)
+    }
+    if kind == A_TWOS {
+        let v = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        return check_h(mut r, Num.twos(v, r.env.word_bits), s, e)
+    }
+    if kind == A_BSWAP {
+        let v = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        return check_h(mut r, Num.bswap(v, r.env.word_bits), s, e)
+    }
+    if kind == A_SQRTP {
+        let v = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        return check_h(mut r, Num.sqrt(v), s, e)
+    }
+    if kind == A_AND || kind == A_OR || kind == A_XOR {
+        let lv = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        let rv = eval_node(mut r, kids[1u64])
+        if !r.ok { return 0i64 }
+        let res = if kind == A_AND { Num.bit_and(lv, rv, r.env.word_bits) }
+            else if kind == A_OR { Num.bit_or(lv, rv, r.env.word_bits) }
+            else { Num.bit_xor(lv, rv, r.env.word_bits) }
+        return check_h(mut r, res, s, e)
+    }
+    if kind == A_SHL || kind == A_SHR {
+        let lv = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        let rv = eval_node(mut r, kids[1u64])
+        if !r.ok { return 0i64 }
+        let res = if kind == A_SHL { Num.shl(lv, rv, r.env.word_bits) }
+            else { Num.shr(lv, rv, r.env.word_bits) }
+        return check_h(mut r, res, s, e)
+    }
+    if kind == A_ASSIGN {
+        let v = eval_node(mut r, kids[0u64])
+        if !r.ok { return 0i64 }
+        set_var(mut r.env, text.clone(), v)
+        r.assigned = text.clone()
+        return v
+    }
+    if kind == A_DEFINEFN {
+        let fn_i = find_user_fn(r.env, text.clone())
+        let uf = UserFn { name: text.clone(), params: params.clone(), body: a, description: desc.clone() }
+        if fn_i >= 0i64 {
+            r.env.funcs[fn_i.to_u64()] = uf
+        } else {
+            r.env.funcs.push(uf)
+        }
+        show_params(r.env, text.clone(), params.clone())
+        return 0i64
+    }
+    if kind == A_CALL {
+        let name = text.clone()
+        // user functions first
+        let fi = find_user_fn(r.env, name.clone())
+        if fi >= 0i64 {
+            let uparams = r.env.funcs[fi.to_u64()].params.clone()
+            if kids.len() != uparams.len() {
+                efail(mut r, 6u32,
+                    "Wrong number of arguments for ${name}: expected the declared number of arguments", s, e)
+                return 0i64
+            }
+            if r.depth >= 32u32 {
+                efail(mut r, 7u32, "", s, e)
+                return 0i64
+            }
+            let vals = Vec.new<i64>()
+            let i: u64 = 0u64
+            while i < kids.len() {
+                let v = eval_node(mut r, kids[i])
+                if !r.ok { return 0i64 }
+                vals.push(v)
+                i += 1u64
+            }
+            let old_vars = r.env.vars.clone()
+            let old_last = r.env.last
+            let old_last_set = r.env.last_set
+            let child_vals = old_vars.clone()
+            r.env.vars = child_vals
+            let k: u64 = 0u64
+            while k < uparams.len() {
+                set_var(mut r.env, uparams[k].clone(), vals[k])
+                k += 1u64
+            }
+            r.depth += 1u32
+            let res = eval_node(mut r, r.env.funcs[fi.to_u64()].body.to_u64())
+            r.depth -= 1u32
+            r.env.vars = old_vars
+            r.env.last = old_last
+            r.env.last_set = old_last_set
+            if !r.ok { return 0i64 }
+            return res
+        }
+        let vals = Vec.new<i64>()
+        let i: u64 = 0u64
+        while i < kids.len() {
+            let v = eval_node(mut r, kids[i])
+            if !r.ok { return 0i64 }
+            vals.push(v)
+            i += 1u64
+        }
+        let a0s = if kids.len() > 0u64 { r.env.ast[kids[0u64]].s } else { s }
+        let a0e = if kids.len() > 0u64 { r.env.ast[kids[0u64]].e } else { e }
+        return call_builtin(mut r, name, vals, s, e, a0s, a0e)
+    }
+    efail(mut r, 1u32, "", s, e)
+    0i64
+}
+
+priv fn show_params(env: Env, name: str, params: Vec<str>) -> i64 needs { Num } {
+    let body = std.bytes.Bytes.new()
+    body.push_str(name.clone())
+    body.push_str("(")
+    let i: u64 = 0u64
+    while i < params.len() {
+        if i > 0u64 { body.push_str("; ") }
+        body.push_str(params[i])
+        i += 1u64
+    }
+    body.push_str(") defined")
+    let text = body.to_str() ?? ""
+    let _ = env
+    text_val(text)
+}
+
+pub fn evaluate(expr: str, base_env: Env) -> EvalOut needs { Num } {
+    let env = base_env.clone()
+    let pout = parse_source(expr, env.base)
+    if !pout.ok {
+        let msg = error_text(pout.code, "")
+        return EvalOut {
+            ok: false, val: 0i64, code: pout.code, err: msg,
+            es: pout.es, ee: pout.ee, assigned: "", env,
+        }
+    }
+    let root = fuse(mut env, pout)
+    let run = Run { env, ok: true, code: 0u32, err: "", es: 0u64, ee: 0u64, depth: 0u32, assigned: "" }
+    let val = eval_node(mut run, root.to_u64())
+    // detect define-fn confirmation (text value) for last_result bookkeeping
+    if run.ok {
+        let root_kind = run.env.ast[root.to_u64()].kind
+        if root_kind != A_DEFINEFN {
+            run.env.last = val
+            run.env.last_set = true
+        }
+        return EvalOut {
+            ok: true, val, code: 0u32, err: "", es: 0u64, ee: 0u64,
+            assigned: run.assigned.clone(), env: run.env,
+        }
+    }
+    EvalOut {
+        ok: false, val: 0i64, code: run.code, err: run.err.clone(),
+        es: run.es, ee: run.ee, assigned: run.assigned.clone(), env: run.env,
+    }
+}
+
+pub fn parse_value_text(s: str, base_radix: u32) -> i64 needs { Num } {
+    let t = s.trim()
+    if t.is_empty() { return 0i64 }
+    let neg = false
+    let rest = t.clone()
+    if rest.starts_with("-") {
+        neg = true
+        rest = rest[1u64..rest.len()].clone().trim().clone()
+    } else if rest.starts_with("−") {
+        neg = true
+        rest = rest[3u64..rest.len()].clone().trim().clone()
+    }
+    // validate digits and at most one dot
+    let body = if neg { "-${rest}" } else { rest.clone() }
+    let h = new_dec(body, base_radix.to_i32())
+    if h == 0i64 { return 0i64 }
+    h
+}
+
+// ---------------------------------------------------------------------------
+// echo normalization (echo.rs)
+// ---------------------------------------------------------------------------
+
+priv fn group_int_echo(digits: str, mut out: std.bytes.Bytes) {
+    let i: u64 = 0u64
+    while i < digits.len() {
+        if i > 0u64 && (digits.len() - i) % 3u64 == 0u64 { out.push_str(",") }
+        out.push_str(digits[i..i + 1u64])
+        i += 1u64
+    }
+}
+
+pub fn normalize_echo(expr: str, group: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = expr.len()
+    let i = 0u64
+    while i < n {
+        let c = expr.byte(i)
+        if c == 42u8 {
+            out.push_str("×")
+            i += 1u64
+        } else if c == 47u8 {
+            out.push_str("÷")
+            i += 1u64
+        } else if c == 45u8 {
+            out.push_str("−")
+            i += 1u64
+        } else if c >= 48u8 && c <= 57u8 {
+            let prev_alnum = false
+            if out.len() > 0u64 {
+                let lb = out.view_of()[out.len() - 1u64]
+                prev_alnum = (lb >= 48u8 && lb <= 57u8) || (lb >= 65u8 && lb <= 90u8) ||
+                    (lb >= 97u8 && lb <= 122u8) || lb == 95u8
+            }
+            let digits = std.bytes.Bytes.new()
+            while i < n && expr.byte(i) >= 48u8 && expr.byte(i) <= 57u8 {
+                digits.push_byte(expr.byte(i))
+                i += 1u64
+            }
+            let frac = ""
+            if i < n && expr.byte(i) == 46u8 {
+                let fb = std.bytes.Bytes.new()
+                fb.push_byte(46u8)
+                i += 1u64
+                while i < n && expr.byte(i) >= 48u8 && expr.byte(i) <= 57u8 {
+                    fb.push_byte(expr.byte(i))
+                    i += 1u64
+                }
+                frac = fb.to_str() ?? ""
+            }
+            let ds = digits.to_str() ?? ""
+            if group && !prev_alnum && ds.len() > 3u64 {
+                group_int_echo(ds, mut out)
+            } else {
+                out.push_str(ds)
+            }
+            out.push_str(frac)
+        } else {
+            out.push_byte(c)
+            i += 1u64
+        }
+    }
+    out.to_str() ?? expr
+}
+
+// ---------------------------------------------------------------------------
+// display formatting
+// ---------------------------------------------------------------------------
+
+pub fn format_value(v: i64, format_id: u32, decimals: u32, trailing: bool, group: bool, base_radix: u32) -> str needs { Num } {
+    let base = if base_radix == 0u32 { 10i32 } else { base_radix.to_i32() }
+    format(v, format_id.to_i32(), decimals, trailing, group, base)
+}
+
+test "engine_vectors_core" {
+    provide { Num } {
+        let env = Env {}
+        let a = evaluate("2+3*4", env)
+        assert a.ok && format_value(a.val, 0u32, 9u32, false, false, 10u32) == "14"
+        env = a.env
+        let b = evaluate("(2+3)*4", env)
+        assert b.ok && format_value(b.val, 0u32, 9u32, false, false, 10u32) == "20"
+        env = b.env
+        let c = evaluate("10-4-3", env)
+        assert c.ok && format_value(c.val, 0u32, 9u32, false, false, 10u32) == "3"
+        env = c.env
+        let d = evaluate("2^3^2", env)
+        assert d.ok && format_value(d.val, 0u32, 9u32, false, false, 10u32) == "512"
+        env = d.env
+        let e = evaluate("1÷3×3", env)
+        assert e.ok && format_value(e.val, 0u32, 9u32, false, false, 10u32) == "1"
+        env = e.env
+        let f = evaluate("171!", env)
+        assert f.ok && format_value(f.val, 0u32, 9u32, false, false, 10u32) == "1.24101807×10³⁰⁹"
+        env = f.env
+        let g = evaluate("2^1024", env)
+        assert g.ok && format_value(g.val, 0u32, 9u32, false, false, 10u32) == "1.797693135×10³⁰⁸"
+        env = g.env
+        let h = evaluate("sqrt(-1)", env)
+        assert h.ok && format_value(h.val, 0u32, 9u32, false, false, 10u32) == "i"
+        env = h.env
+        let j = evaluate("sin(30)", env)
+        assert j.ok && format_value(j.val, 0u32, 9u32, false, false, 10u32) == "0.5"
+        env = j.env
+        let k = evaluate("100+10%", env)
+        assert k.ok && format_value(k.val, 0u32, 9u32, false, false, 10u32) == "110"
+        env = k.env
+        let l = evaluate("5!", env)
+        assert l.ok && format_value(l.val, 0u32, 9u32, false, false, 10u32) == "120"
+        env = l.env
+        let m = evaluate("x=5", env)
+        env = m.env
+        let n = evaluate("x*2", env)
+        assert n.ok && format_value(n.val, 0u32, 9u32, false, false, 10u32) == "10"
+        env = n.env
+        let p = evaluate("_+1", env)
+        assert p.ok && format_value(p.val, 0u32, 9u32, false, false, 10u32) == "11"
+        env = p.env
+        let q = evaluate("1/0", env)
+        assert !q.ok && q.code == 2u32
+        let r = evaluate("5√5", env)
+        assert r.ok && format_value(r.val, 0u32, 9u32, false, false, 10u32) == "11.180339887"
+        let s = evaluate("tan(90)", env)
+        assert !s.ok && s.code == 3u32 && s.es == 4u64 && s.ee == 6u64
+        let t = evaluate("12∧10", env)
+        assert t.ok && format_value(t.val, 0u32, 9u32, false, false, 10u32) == "8"
+        let u = evaluate("sum(1;2;3)", env)
+        assert u.ok && format_value(u.val, 0u32, 9u32, false, false, 10u32) == "6"
+        let v = evaluate("stdev(2;4;4;4;5;5;7;9)", env)
+        assert v.ok && format_value(v.val, 0u32, 9u32, false, false, 10u32) == "2.138089935"
+        let w = evaluate("0.833333333×111", env)
+        assert w.ok && format_value(w.val, 0u32, 9u32, false, false, 10u32) == "92.499999963"
+        let z = evaluate("2+2", env)
+        assert format_value(z.val, 0u32, 9u32, false, true, 10u32) == "4"
+        assert normalize_echo("1234+0", true) == "1,234+0"
+        assert normalize_echo("2+3*4", false) == "2+3×4"
+    }
 }
