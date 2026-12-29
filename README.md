@@ -71,4 +71,5 @@ cargo test --locked
 
 ## Licence
 
-The Blood rewrite fork under `blood/` is licensed under **MITNC-1.0 (MIT + NO CLAUDE)** (see `LICENSE`). The original Radix code and `blood-gtk` remain under the MIT License; their notices are preserved in `NOTICE`, `LICENSES/` and `THIRD_PARTY_LICENSES.md`. Third-party dependencies have their own licences.
+Radix's own code and assets are MIT-licensed (see `LICENSE`). Third-party
+dependencies have their own licences — see `THIRD_PARTY_LICENSES.md`.
