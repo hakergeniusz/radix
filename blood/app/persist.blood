@@ -1,0 +1,222 @@
+/// State persistence with the same `state.json` schema and XDG_STATE_HOME
+/// location as the Rust app (docs/09 §4), porting src/persist.rs.
+namespace radix
+
+pub struct SavedState {
+    pub mode: str = "basic"
+    pub history: Vec<(str, str)> = []
+    pub conv_cat: u32 = 7u32
+    pub conv_units: Vec<str> = []
+    pub color_scheme: str = "default"
+    pub decimals: u32 = 9u32
+    pub trailing_zeroes: bool = false
+    pub group_digits: bool = false
+    pub format: str = "automatic"
+    pub angle_unit: str = "degrees"
+    pub word_size: u32 = 64u32
+    pub base: str = "dec"
+    pub math_fixes: bool = false
+    pub random_bit_flips: bool = false
+    pub bit_flip_percent: u32 = 12u32
+    pub refresh_interval: str = "Weekly"
+    pub currency_display: str = "name"
+    pub currency_show: str = "all"
+    pub favorites: Vec<str> = []
+}
+
+fn state_dir() -> str needs { std.sys.Env } {
+    let xdg = std.sys.Env.var_non_empty("XDG_STATE_HOME")
+    if xdg is .Some(d) { return d }
+    let home = std.sys.Env.var_non_empty("HOME")
+    if home is .Some(h) { return "${h}/.local/state" }
+    "/tmp/radix-state"
+}
+
+pub fn state_file() -> str needs { std.sys.Env } {
+    "${state_dir()}/io.github.hakergeniusz.Radix/state.json"
+}
+
+fn bool_text(b: bool) -> str {
+    if b { "true" } else { "false" }
+}
+
+fn str_arr(mut out: std.bytes.Bytes, items: Vec<str>) {
+    out.push_str("[")
+    let i: u64 = 0u64
+    while i < items.len() {
+        if i > 0u64 { out.push_str(",") }
+        out.push_str("\"")
+        out.push_str(json_escape(items[i]))
+        out.push_str("\"")
+        i += 1u64
+    }
+    out.push_str("]")
+}
+
+pub fn encode_state(s: SavedState) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"mode\":\"")
+    b.push_str(json_escape(s.mode))
+    b.push_str("\",\"history\":[")
+    let i: u64 = 0u64
+    while i < s.history.len() {
+        if i > 0u64 { b.push_str(",") }
+        b.push_str("[\"")
+        b.push_str(json_escape(s.history[i].0))
+        b.push_str("\",\"")
+        b.push_str(json_escape(s.history[i].1))
+        b.push_str("\"]")
+        i += 1u64
+    }
+    b.push_str("],\"conversion\":{\"category\":")
+    b.push_u64(s.conv_cat.to_u64())
+    b.push_str(",\"units\":")
+    str_arr(mut b, s.conv_units)
+    b.push_str("},\"color_scheme\":\"")
+    b.push_str(json_escape(s.color_scheme))
+    b.push_str("\",\"prefs\":{\"decimals\":")
+    b.push_u64(s.decimals.to_u64())
+    b.push_str(",\"trailing_zeroes\":")
+    b.push_str(bool_text(s.trailing_zeroes))
+    b.push_str(",\"group_digits\":")
+    b.push_str(bool_text(s.group_digits))
+    b.push_str(",\"format\":\"")
+    b.push_str(json_escape(s.format))
+    b.push_str("\",\"angle_unit\":\"")
+    b.push_str(json_escape(s.angle_unit))
+    b.push_str("\",\"word_size\":")
+    b.push_u64(s.word_size.to_u64())
+    b.push_str(",\"base\":\"")
+    b.push_str(json_escape(s.base))
+    b.push_str("\",\"math_fixes\":")
+    b.push_str(bool_text(s.math_fixes))
+    b.push_str(",\"random_bit_flips\":")
+    b.push_str(bool_text(s.random_bit_flips))
+    b.push_str(",\"bit_flip_percent\":")
+    b.push_u64(s.bit_flip_percent.to_u64())
+    b.push_str("},\"currency_prefs\":{\"interval\":\"")
+    b.push_str(json_escape(s.refresh_interval))
+    b.push_str("\",\"display\":\"")
+    b.push_str(json_escape(s.currency_display))
+    b.push_str("\",\"show\":\"")
+    b.push_str(json_escape(s.currency_show))
+    b.push_str("\",\"favorites\":")
+    str_arr(mut b, s.favorites)
+    b.push_str("}}")
+    b.to_str() ?? "{}"
+}
+
+fn cursor_str(c: std.json.Cursor, key: str, fallback: str) -> str needs { std.mem.Arena } {
+    let opt = try { c.opt_str(key)? } catch { std.json.Bad { .. } => .None }
+    opt ?? fallback
+}
+
+fn cursor_bool(c: std.json.Cursor, key: str, fallback: bool) -> bool needs { std.mem.Arena } {
+    let opt = try { c.opt_bool(key)? } catch { std.json.Bad { .. } => .None }
+    opt ?? fallback
+}
+
+fn cursor_u64(c: std.json.Cursor, key: str, fallback: u64) -> u64 needs { std.mem.Arena } {
+    let opt = try { c.opt_u64(key)? } catch { std.json.Bad { .. } => .None }
+    opt ?? fallback
+}
+
+fn parse_str_array(c: std.json.Cursor) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur = c
+    loop {
+        let elem: Option<std.json.Cursor> = try { cur.next_elem()? } catch { std.json.Bad { .. } => .None }
+        if elem.is_none() { break }
+        let e = elem ?? cur
+        let v = try { e.as_str()? } catch { std.json.Bad { .. } => "" }
+        out.push(v)
+    }
+    out
+}
+
+pub fn decode_state(text: str) -> SavedState {
+    let st = SavedState {}
+    let bytes = std.bytes.of_str(text)
+    provide { std.mem.Arena } {
+        let root = std.json.Cursor.new(bytes.view_of())
+        st.mode = cursor_str(root, "mode", "basic")
+        st.color_scheme = cursor_str(root, "color_scheme", "default")
+        let hist = try { root.field("history")? } catch { std.json.Bad { .. } => root }
+        let hc = hist
+        loop {
+            let row_opt: Option<std.json.Cursor> = try { hc.next_elem()? } catch { std.json.Bad { .. } => .None }
+            if row_opt.is_none() { break }
+            let row = row_opt ?? hc
+            let echo = try { row.index(0u64).as_str()? } catch { std.json.Bad { .. } => "" }
+            let val = try { row.index(1u64).as_str()? } catch { std.json.Bad { .. } => "" }
+            st.history.push((echo, val))
+        }
+        let conv = try { root.field("conversion")? } catch { std.json.Bad { .. } => root }
+        st.conv_cat = cursor_u64(conv, "category", 7u64).to_u32()
+        let units = try { conv.field("units")? } catch { std.json.Bad { .. } => conv }
+        st.conv_units = parse_str_array(units)
+        let prefs = try { root.field("prefs")? } catch { std.json.Bad { .. } => root }
+        st.decimals = cursor_u64(prefs, "decimals", 9u64).to_u32()
+        if st.decimals > 15u32 { st.decimals = 15u32 }
+        st.trailing_zeroes = cursor_bool(prefs, "trailing_zeroes", false)
+        st.group_digits = cursor_bool(prefs, "group_digits", false)
+        st.format = cursor_str(prefs, "format", "automatic")
+        st.angle_unit = cursor_str(prefs, "angle_unit", "degrees")
+        st.word_size = cursor_u64(prefs, "word_size", 64u64).to_u32()
+        st.base = cursor_str(prefs, "base", "dec")
+        st.math_fixes = cursor_bool(prefs, "math_fixes", false)
+        st.random_bit_flips = cursor_bool(prefs, "random_bit_flips", false)
+        st.bit_flip_percent = cursor_u64(prefs, "bit_flip_percent", 12u64).to_u32()
+        let cp = try { root.field("currency_prefs")? } catch { std.json.Bad { .. } => root }
+        st.refresh_interval = cursor_str(cp, "interval", "Weekly")
+        st.currency_display = cursor_str(cp, "display", "name")
+        st.currency_show = cursor_str(cp, "show", "all")
+        let fav = try { cp.field("favorites")? } catch { std.json.Bad { .. } => cp }
+        st.favorites = parse_str_array(fav)
+    }
+    st
+}
+
+pub fn save_state(s: SavedState) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let path = state_file()
+    let dir = "${state_dir()}/io.github.hakergeniusz.Radix"
+    let _ = try { std.sys.Fs.make_dir_all(dir)?; 0u8 } catch { std.sys.IoError { .. } => 1u8 }
+    let body = encode_state(s)
+    let bytes = std.bytes.of_str(body)
+    try {
+        std.sys.Fs.write_atomic(path, bytes.view_of())?
+        1u8
+    } catch {
+        std.sys.IoError { .. } => 0u8
+    } == 1u8
+}
+
+pub fn load_state() -> SavedState needs { std.sys.Fs, std.sys.Env } {
+    let path = state_file()
+    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } | std.Malformed { .. } => "" }
+    if text.is_empty() { SavedState {} } else { decode_state(text) }
+}
+
+test "persist_json_roundtrip" {
+    let st = SavedState {
+        mode: "programming"
+        history: [("2+2", "4"), ("1÷3×3", "1")]
+        conv_cat: 12u32
+        conv_units: ["Celsius", "Fahrenheit"]
+        color_scheme: "dark"
+        decimals: 5u32
+        base: "hex"
+        favorites: ["USD", "EUR"]
+    }
+    let text = encode_state(st)
+    assert text.contains("\"mode\":\"programming\"")
+    let back = decode_state(text)
+    assert back.mode == "programming"
+    assert back.history.len() == 2u64
+    assert back.history[1u64].0 == "1÷3×3"
+    assert back.conv_cat == 12u32
+    assert back.conv_units[1u64] == "Fahrenheit"
+    assert back.decimals == 5u32
+    assert back.favorites[0u64] == "USD"
+    assert back.color_scheme == "dark"
+}
