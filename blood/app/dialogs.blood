@@ -176,3 +176,40 @@ test "financial_fv_vector" {
     let s = compute_financial(0u32, "Sln", [1000.0, 100.0, 5.0])
     assert s.ok && std.f64.abs(s.val - 180.0) < 1e-9
 }
+
+/// Parse dialog text fields and run the selected financial formula.
+pub fn calculate_formula(lang: u32, id: str, values: Vec<str>) -> FinOut {
+    let nums: Vec<f64> = []
+    for raw in values {
+        let fixed = raw.trim().replace("−", "-")
+        let parsed = try { std.num.parse_f64(fixed)? } catch { std.Malformed { .. } => return ferr(tr(lang, "All fields must be numeric.")) }
+        nums.push(parsed)
+    }
+    compute_financial(lang, id, nums)
+}
+
+/// Format a financial result the same way other f64 calculator results are displayed.
+pub fn format_formula_result(v: f64) -> str {
+    automatic(v, 9u32, false, false)
+}
+
+/// First Unicode scalar of the character-code dialog input, rendered in `base`.
+pub fn char_code_insert(text: str, base: u32) -> Option<str> {
+    if text.is_empty() { return .None }
+    for cp in text.chars() {
+        let v = cp.to_u64()
+        return .Some(to_base(mut v, base))
+    }
+    .None
+}
+
+test "formula_inputs_and_charcode" {
+    let fv = calculate_formula(0u32, "Fv", ["−100", "0.05", "10"])
+    assert fv.ok
+    assert format_formula_result(fv.val) == "−1257.789253555"
+    let bad = calculate_formula(0u32, "Fv", ["nope", "0.05", "10"])
+    assert !bad.ok && !bad.err.is_empty()
+    assert char_code_insert("A", 10u32) == .Some("65")
+    assert char_code_insert("A", 16u32) == .Some("41")
+    assert char_code_insert("", 10u32) is .None
+}

@@ -33,6 +33,14 @@ pub struct State {
     pub color_scheme: u32 = 0u32
     pub lang: u32 = 0u32
     pub status: str = ""
+    pub dialog_kind: u32 = 0u32
+    pub dialog_id: str = ""
+    pub dialog_title: str = ""
+    pub dialog_desc: str = ""
+    pub dialog_fields: Vec<str> = []
+    pub dialog_values: Vec<str> = []
+    pub dialog_error: str = ""
+    pub char_input: str = ""
 }
 
 @derive(Eq, Show)
@@ -54,6 +62,11 @@ pub enum Msg {
     SetConvFrom { index: u32 }
     SetConvTo { index: u32 }
     ClearHistory
+    DialogInput { index: u32, text: str }
+    DialogCharInput { text: str }
+    DialogCancel
+    DialogCalculate
+    DialogInsert
     Noop
 }
 
@@ -226,6 +239,28 @@ priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
     persist_state(s)
 }
 
+fn open_formula(mut s: State, id: str) {
+    let spec = fin_spec(s.lang, id)
+    if spec.id.is_empty() { return }
+    s.dialog_kind = 1u32
+    s.dialog_id = spec.id.clone()
+    s.dialog_title = spec.title.clone()
+    s.dialog_desc = spec.description.clone()
+    s.dialog_fields = spec.fields.clone()
+    s.dialog_values = []
+    for f in spec.fields {
+        let _ = f
+        s.dialog_values.push("0".clone())
+    }
+    s.dialog_error = ""
+}
+
+fn open_charcode(mut s: State) {
+    s.dialog_kind = 2u32
+    s.char_input = ""
+    s.dialog_error = ""
+}
+
 priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
     needs { std.sys.Fs, std.sys.Env, Num } {
     if action == "equals" {
@@ -259,15 +294,84 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
         s.conv_to = tmp
         persist_state(s)
     } else if action == "charcode" {
-        cmds.toast("Character code dialog is not implemented in this beta", 2u32)
+        open_charcode(mut s)
     } else if action.starts_with("formula:") {
-        cmds.toast("Financial formula dialogs are not implemented in this beta", 2u32)
+        open_formula(mut s, action[8u64..action.len()].clone())
+    } else if action == "currency_conv" {
+        s.mode = 4u32
+        s.inverse = false
+        set_conv_category(mut s, 12u32)
+        refresh_pad(mut s)
+        persist_state(s)
     } else if action == "vars" || action == "fx" || action == "factor" {
         cmds.toast("${action} is not available in this beta", 2u32)
     }
 }
 
 pub fn draw(s: State, mut v: adw.app.View<Msg>) {
+    if s.dialog_kind == 1u32 {
+        v.toolbar_view("formula_tv", s.dialog_title.clone(), tr(s.lang, "Financial")) { mut v =>
+            v.header_button_start("formula_back", "go-previous-symbolic", tr(s.lang, "Cancel"), .DialogCancel)
+            v.prefs { mut v =>
+                v.section(s.dialog_title.clone(), s.dialog_desc.clone()) { mut v =>
+                    let fi: u64 = 0u64
+                    while fi < s.dialog_fields.len() {
+                        let idx = fi.to_u32()
+                        let value = if fi < s.dialog_values.len() { s.dialog_values[fi].clone() } else { "0".clone() }
+                        v.entry_row("formula_field_${fi}", tr(s.lang, s.dialog_fields[fi].clone()), value,
+                            { text => .DialogInput { index: idx, text: text.clone() } })
+                        fi += 1u64
+                    }
+                }
+                if !s.dialog_error.is_empty() {
+                    v.label("formula_error", s.dialog_error.clone())
+                    v.wrap(true)
+                    v.xalign(0.0f32)
+                    v.css("dim-label")
+                }
+                v.section("", "") { mut v =>
+                    v.hbox("formula_actions", 6i32) { mut v =>
+                        v.button("formula_cancel", tr(s.lang, "Cancel"), .DialogCancel)
+                        v.hexpand(true)
+                        v.button("formula_calculate", tr(s.lang, "Calculate"), .DialogCalculate)
+                        v.css("suggested-action")
+                    }
+                }
+            }
+            v.margin_all(10i32)
+        }
+        return
+    }
+    if s.dialog_kind == 2u32 {
+        let targets: [str; 1] = [tr(s.lang, "Unicode Code Point")]
+        v.toolbar_view("charcode_tv", tr(s.lang, "Insert Character Code"), tr(s.lang, "Programming")) { mut v =>
+            v.header_button_start("charcode_back", "go-previous-symbolic", tr(s.lang, "Cancel"), .DialogCancel)
+            v.prefs { mut v =>
+                v.section(tr(s.lang, "Insert Character Code"), "") { mut v =>
+                    v.entry_row("char_input", tr(s.lang, "Character"), s.char_input.clone(),
+                        { text => .DialogCharInput { text: text.clone() } })
+                    v.combo_row("char_target", tr(s.lang, "Convert to"), "", targets[..], 0u32,
+                        { _ => .Noop })
+                }
+                if !s.dialog_error.is_empty() {
+                    v.label("charcode_error", s.dialog_error.clone())
+                    v.wrap(true)
+                    v.xalign(0.0f32)
+                    v.css("dim-label")
+                }
+                v.section("", "") { mut v =>
+                    v.hbox("charcode_actions", 6i32) { mut v =>
+                        v.button("charcode_cancel", tr(s.lang, "Cancel"), .DialogCancel)
+                        v.hexpand(true)
+                        v.button("charcode_insert", tr(s.lang, "Insert"), .DialogInsert)
+                        v.css("suggested-action")
+                    }
+                }
+            }
+            v.margin_all(10i32)
+        }
+        return
+    }
     if s.settings_open {
         let units = category_units(s.conv_cat)
         let from_sel = unit_index(units.view_of(), s.conv_from)
@@ -467,6 +571,42 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
         .ClearHistory => {
             s.history.clear()
             persist_state(s)
+        }
+        .DialogInput { index, text } => {
+            let idx = index.to_u64()
+            if idx < s.dialog_values.len() {
+                s.dialog_values[idx] = text.clone()
+            }
+            s.dialog_error = ""
+        }
+        .DialogCharInput { text } => {
+            s.char_input = text.clone()
+            s.dialog_error = ""
+        }
+        .DialogCancel => {
+            s.dialog_kind = 0u32
+            s.dialog_error = ""
+        }
+        .DialogCalculate => {
+            let res = calculate_formula(s.lang, s.dialog_id.clone(), s.dialog_values.clone())
+            if res.ok {
+                s.entry = format_formula_result(res.val)
+                s.result = ""
+                s.dialog_kind = 0u32
+                s.dialog_error = ""
+            } else {
+                s.dialog_error = res.err.clone()
+            }
+        }
+        .DialogInsert => {
+            let inserted = char_code_insert(s.char_input.clone(), s.base)
+            if inserted is .Some(code) {
+                s.entry = code
+                s.dialog_kind = 0u32
+                s.dialog_error = ""
+            } else {
+                s.dialog_error = "Enter a character."
+            }
         }
         .Noop => ()
     }
