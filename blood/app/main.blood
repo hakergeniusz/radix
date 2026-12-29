@@ -4,6 +4,7 @@ namespace radix
 
 const BLOOD_APP_ID: str = "io.github.hakergeniusz.Radix-blood"
 const MODE_NAMES: [str; 5] = ["Basic", "Advanced", "Financial", "Programming", "Conversion"]
+const MODE_BUTTONS: [str; 5] = ["Basic", "Adv", "Fin", "Prog", "Conv"]
 const ANGLE_NAMES: [str; 3] = ["Degrees", "Radians", "Gradians"]
 const WORD_NAMES: [str; 4] = ["8-bit", "16-bit", "32-bit", "64-bit"]
 const BASE_NAMES: [str; 4] = ["Decimal", "Hexadecimal", "Binary", "Octal"]
@@ -328,8 +329,9 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) {
                 let mi: u64 = 0u64
                 while mi < 5u64 {
                     let mode = mi.to_u32()
-                    v.toggle_button("mode_${mi}", MODE_NAMES[mi], s.mode == mode,
+                    v.toggle_button("mode_${mi}", MODE_BUTTONS[mi], s.mode == mode,
                         { _ => .SetMode { mode } })
+                    v.hexpand(true)
                     mi += 1u64
                 }
             }
@@ -349,29 +351,32 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) {
                 v.caption("${s.conv_from} → ${s.conv_to}")
             }
             v.scroll("pad_scroll") { mut v =>
-                let r: u64 = 0u64
-                while r < s.pad_rows.len() {
-                    v.hbox("pad_row_${r}", 4i32) { mut v =>
-                        let c: u64 = 0u64
-                        let cols = s.pad_rows[r].items.len()
-                        while c < cols {
-                            let label = s.pad_rows[r].items[c].label.clone()
-                            let action = s.pad_rows[r].items[c].action.clone()
-                            let token = s.pad_rows[r].items[c].token.clone()
-                            let onclick: Msg = if action.is_empty() {
-                                Msg.Key { token: token.clone() }
-                            } else {
-                                Msg.Action { action: action.clone() }
+                v.vbox("pad_box", 4i32) { mut v =>
+                    let r: u64 = 0u64
+                    while r < s.pad_rows.len() {
+                        v.hbox("pad_row_${r}", 4i32) { mut v =>
+                            let c: u64 = 0u64
+                            let cols = s.pad_rows[r].items.len()
+                            while c < cols {
+                                let label = s.pad_rows[r].items[c].label.clone()
+                                let action = s.pad_rows[r].items[c].action.clone()
+                                let token = s.pad_rows[r].items[c].token.clone()
+                                let onclick: Msg = if action.is_empty() {
+                                    Msg.Key { token: token.clone() }
+                                } else {
+                                    Msg.Action { action: action.clone() }
+                                }
+                                v.button("kp_${r}_${c}", label, move onclick)
+                                v.css("kp-btn")
+                                v.hexpand(true)
+                                c += 1u64
                             }
-                            v.button("kp_${r}_${c}", label, move onclick)
-                            v.css("flat")
-                            v.hexpand(true)
-                            c += 1u64
                         }
+                        v.hexpand(true)
+                        r += 1u64
                     }
-                    r += 1u64
                 }
-                v.expand(.Horizontal)
+                v.hexpand(true)
             }
             v.expand(.Both)
             if !s.history.is_empty() {
@@ -475,8 +480,9 @@ pub fn main() -> u8 needs { std.sys.Host } fails { gobject.GError } {
         let cfg = adw.app.RunConfig {
             app_id: BLOOD_APP_ID,
             title: "Radix",
-            width: 420i32,
-            height: 680i32,
+            width: 380i32,
+            height: 660i32,
+            css: "button { padding: 5px 6px; min-height: 28px; } button.kp-btn { font-size: 16px; min-height: 42px; }",
         }
         adw.app.launch_with(cfg, st, draw, on)?
     }
