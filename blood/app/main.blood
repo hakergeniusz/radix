@@ -350,6 +350,18 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) {
             if s.mode == 4u32 {
                 v.caption("${s.conv_from} → ${s.conv_to}")
             }
+            if !s.history.is_empty() {
+                let hi: u64 = 0u64
+                let limit = if s.history.len() < 4u64 { s.history.len() } else { 4u64 }
+                while hi < limit {
+                    let h = s.history[hi].clone()
+                    v.label("hist_${hi}", "${h.0} = ${h.1}")
+                    v.xalign(1.0f32)
+                    v.css("dim-label")
+                    hi += 1u64
+                }
+                v.divider()
+            }
             v.scroll("pad_scroll") { mut v =>
                 v.vbox("pad_box", 4i32) { mut v =>
                     let r: u64 = 0u64
@@ -360,6 +372,7 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) {
                             while c < cols {
                                 let label = s.pad_rows[r].items[c].label.clone()
                                 let action = s.pad_rows[r].items[c].action.clone()
+                                let btn_css = s.pad_rows[r].items[c].css.clone()
                                 let token = s.pad_rows[r].items[c].token.clone()
                                 let onclick: Msg = if action.is_empty() {
                                     Msg.Key { token: token.clone() }
@@ -367,7 +380,7 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) {
                                     Msg.Action { action: action.clone() }
                                 }
                                 v.button("kp_${r}_${c}", label, move onclick)
-                                v.css("kp-btn")
+                                v.css(if btn_css.contains("equals") { "equals" } else if btn_css.contains("digit") { "digit" } else { "kp-btn" })
                                 v.hexpand(true)
                                 c += 1u64
                             }
@@ -379,19 +392,6 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) {
                 v.hexpand(true)
             }
             v.expand(.Both)
-            if !s.history.is_empty() {
-                v.caption("History")
-                let hi: u64 = 0u64
-                let limit = if s.history.len() < 6u64 { s.history.len() } else { 6u64 }
-                while hi < limit {
-                    let h = s.history[hi].clone()
-                    v.label("hist_${hi}", "${h.0} = ${h.1}")
-                    v.xalign(0.0f32)
-                    v.css("dim-label")
-                    hi += 1u64
-                }
-                v.pill("Clear History", .ClearHistory)
-            }
         }
         v.margin_all(10i32)
     }
@@ -482,7 +482,7 @@ pub fn main() -> u8 needs { std.sys.Host } fails { gobject.GError } {
             title: "Radix",
             width: 380i32,
             height: 660i32,
-            css: "button { padding: 5px 6px; min-height: 28px; } button.kp-btn { font-size: 16px; min-height: 42px; }",
+            css: "button { padding: 5px 6px; min-height: 28px; } button.kp-btn { font-size: 16px; min-height: 42px; } button.digit { font-size: 18px; font-weight: 700; min-height: 42px; } button.equals { background: #3584e4; color: white; font-size: 18px; font-weight: 700; min-height: 42px; }",
         }
         adw.app.launch_with(cfg, st, draw, on)?
     }
