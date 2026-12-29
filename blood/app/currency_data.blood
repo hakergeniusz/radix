@@ -1,0 +1,270 @@
+/// Generated currency catalog + bundled fallback rates, ported from src/data/currency.rs.
+/// Live fetch is not wired (see blood/README.md gaps); the bundled snapshot below is the
+/// same fallback the Rust app uses until its first successful refresh.
+namespace radix
+
+pub const CURRENCY_PROVIDER: str = "ExchangeRate-API (open.er-api.com)"
+
+pub fn currencies() -> Vec<(str, str, str)> {
+    let out: Vec<(str, str, str)> = []
+    out.push(("AED", "UAE Dirham", "د.إ"))
+    out.push(("AFN", "Afghan Afghani", "؋"))
+    out.push(("ALL", "Albanian Lek", "L"))
+    out.push(("AMD", "Armenian Dram", "֏"))
+    out.push(("ANG", "Netherlands Antillean Guilder", "ƒ"))
+    out.push(("AOA", "Angolan Kwanza", "Kz"))
+    out.push(("ARS", "Argentine Peso", "$"))
+    out.push(("AUD", "Australian Dollar", "$"))
+    out.push(("AWG", "Aruban Florin", "ƒ"))
+    out.push(("AZN", "Azerbaijani Manat", "₼"))
+    out.push(("BAM", "Bosnia-Herzegovina Convertible Mark", "KM"))
+    out.push(("BBD", "Barbadian Dollar", "$"))
+    out.push(("BDT", "Bangladeshi Taka", "৳"))
+    out.push(("BGN", "Bulgarian Lev", "лв"))
+    out.push(("BHD", "Bahraini Dinar", "ب.د"))
+    out.push(("BIF", "Burundian Franc", "FBu"))
+    out.push(("BMD", "Bermudian Dollar", "$"))
+    out.push(("BND", "Brunei Dollar", "$"))
+    out.push(("BOB", "Bolivian Boliviano", "Bs."))
+    out.push(("BRL", "Brazilian Real", "R$"))
+    out.push(("BSD", "Bahamian Dollar", "$"))
+    out.push(("BTN", "Bhutanese Ngultrum", "Nu."))
+    out.push(("BWP", "Botswana Pula", "P"))
+    out.push(("BYN", "Belarusian Ruble", "Br"))
+    out.push(("BZD", "Belize Dollar", "$"))
+    out.push(("CAD", "Canadian Dollar", "$"))
+    out.push(("CDF", "Congolese Franc", "FC"))
+    out.push(("CHF", "Swiss Franc", "Fr"))
+    out.push(("CLP", "Chilean Peso", "$"))
+    out.push(("CNY", "Chinese Yuan", "¥"))
+    out.push(("COP", "Colombian Peso", "$"))
+    out.push(("CRC", "Costa Rican Colón", "₡"))
+    out.push(("CUP", "Cuban Peso", "$"))
+    out.push(("CVE", "Cape Verdean Escudo", "$"))
+    out.push(("CZK", "Czech Koruna", "Kč"))
+    out.push(("DJF", "Djiboutian Franc", "Fdj"))
+    out.push(("DKK", "Danish Krone", "kr"))
+    out.push(("DOP", "Dominican Peso", "$"))
+    out.push(("DZD", "Algerian Dinar", "د.ج"))
+    out.push(("EGP", "Egyptian Pound", "E£"))
+    out.push(("ERN", "Eritrean Nakfa", "Nfk"))
+    out.push(("ETB", "Ethiopian Birr", "Br"))
+    out.push(("EUR", "Euro", "€"))
+    out.push(("FJD", "Fijian Dollar", "$"))
+    out.push(("FKP", "Falkland Islands Pound", "£"))
+    out.push(("GBP", "British Pound Sterling", "£"))
+    out.push(("GEL", "Georgian Lari", "₾"))
+    out.push(("GHS", "Ghanaian Cedi", "₵"))
+    out.push(("GIP", "Gibraltar Pound", "£"))
+    out.push(("GMD", "Gambian Dalasi", "D"))
+    out.push(("GNF", "Guinean Franc", "FG"))
+    out.push(("GTQ", "Guatemalan Quetzal", "Q"))
+    out.push(("GYD", "Guyanese Dollar", "$"))
+    out.push(("HKD", "Hong Kong Dollar", "$"))
+    out.push(("HNL", "Honduran Lempira", "L"))
+    out.push(("HRK", "Croatian Kuna", "kn"))
+    out.push(("HTG", "Haitian Gourde", "G"))
+    out.push(("HUF", "Hungarian Forint", "Ft"))
+    out.push(("IDR", "Indonesian Rupiah", "Rp"))
+    out.push(("ILS", "Israeli New Shekel", "₪"))
+    out.push(("INR", "Indian Rupee", "₹"))
+    out.push(("IQD", "Iraqi Dinar", "ع.د"))
+    out.push(("IRR", "Iranian Rial", "﷼"))
+    out.push(("ISK", "Icelandic Króna", "kr"))
+    out.push(("JMD", "Jamaican Dollar", "$"))
+    out.push(("JOD", "Jordanian Dinar", "د.ا"))
+    out.push(("JPY", "Japanese Yen", "¥"))
+    out.push(("KES", "Kenyan Shilling", "KSh"))
+    out.push(("KGS", "Kyrgystani Som", "с"))
+    out.push(("KHR", "Cambodian Riel", "៛"))
+    out.push(("KMF", "Comorian Franc", "CF"))
+    out.push(("KPW", "North Korean Won", "₩"))
+    out.push(("KRW", "South Korean Won", "₩"))
+    out.push(("KWD", "Kuwaiti Dinar", "د.ك"))
+    out.push(("KYD", "Cayman Islands Dollar", "$"))
+    out.push(("KZT", "Kazakhstani Tenge", "₸"))
+    out.push(("LAK", "Laotian Kip", "₭"))
+    out.push(("LBP", "Lebanese Pound", "ل.ل"))
+    out.push(("LKR", "Sri Lankan Rupee", "₨"))
+    out.push(("LRD", "Liberian Dollar", "$"))
+    out.push(("LSL", "Lesotho Loti", "L"))
+    out.push(("LYD", "Libyan Dinar", "ل.د"))
+    out.push(("MAD", "Moroccan Dirham", "د.م."))
+    out.push(("MDL", "Moldovan Leu", "L"))
+    out.push(("MGA", "Malagasy Ariary", "Ar"))
+    out.push(("MKD", "Macedonian Denar", "ден"))
+    out.push(("MMK", "Myanmar Kyat", "K"))
+    out.push(("MNT", "Mongolian Tugrik", "₮"))
+    out.push(("MOP", "Macanese Pataca", "$"))
+    out.push(("MRU", "Mauritanian Ouguiya", "UM"))
+    out.push(("MUR", "Mauritian Rupee", "₨"))
+    out.push(("MVR", "Maldivian Rufiyaa", "Rf"))
+    out.push(("MWK", "Malawian Kwacha", "MK"))
+    out.push(("MXN", "Mexican Peso", "$"))
+    out.push(("MYR", "Malaysian Ringgit", "RM"))
+    out.push(("MZN", "Mozambican Metical", "MT"))
+    out.push(("NAD", "Namibian Dollar", "$"))
+    out.push(("NGN", "Nigerian Naira", "₦"))
+    out.push(("NIO", "Nicaraguan Córdoba", "C$"))
+    out.push(("NOK", "Norwegian Krone", "kr"))
+    out.push(("NPR", "Nepalese Rupee", "₨"))
+    out.push(("NZD", "New Zealand Dollar", "$"))
+    out.push(("OMR", "Omani Rial", "ر.ع."))
+    out.push(("PAB", "Panamanian Balboa", "B/."))
+    out.push(("PEN", "Peruvian Sol", "S/"))
+    out.push(("PGK", "Papua New Guinean Kina", "K"))
+    out.push(("PHP", "Philippine Peso", "₱"))
+    out.push(("PKR", "Pakistani Rupee", "₨"))
+    out.push(("PLN", "Polish Zloty", "zł"))
+    out.push(("PYG", "Paraguayan Guarani", "₲"))
+    out.push(("QAR", "Qatari Riyal", "ر.ق"))
+    out.push(("RON", "Romanian Leu", "lei"))
+    out.push(("RSD", "Serbian Dinar", "дин"))
+    out.push(("RUB", "Russian Ruble", "₽"))
+    out.push(("RWF", "Rwandan Franc", "FRw"))
+    out.push(("SAR", "Saudi Riyal", "ر.س"))
+    out.push(("SBD", "Solomon Islands Dollar", "$"))
+    out.push(("SCR", "Seychellois Rupee", "₨"))
+    out.push(("SDG", "Sudanese Pound", "ج.س."))
+    out.push(("SEK", "Swedish Krona", "kr"))
+    out.push(("SGD", "Singapore Dollar", "$"))
+    out.push(("SHP", "Saint Helena Pound", "£"))
+    out.push(("SLE", "Sierra Leonean Leone", "Le"))
+    out.push(("SOS", "Somali Shilling", "Sh"))
+    out.push(("SRD", "Surinamese Dollar", "$"))
+    out.push(("SSP", "South Sudanese Pound", "£"))
+    out.push(("STN", "São Tomé & Príncipe Dobra", "Db"))
+    out.push(("SVC", "Salvadoran Colón", "₡"))
+    out.push(("SYP", "Syrian Pound", "£S"))
+    out.push(("SZL", "Swazi Lilangeni", "L"))
+    out.push(("THB", "Thai Baht", "฿"))
+    out.push(("TJS", "Tajikistani Somoni", "SM"))
+    out.push(("TMT", "Turkmenistani Manat", "m"))
+    out.push(("TND", "Tunisian Dinar", "د.ت"))
+    out.push(("TOP", "Tongan Paʻanga", "T$"))
+    out.push(("TRY", "Turkish Lira", "₺"))
+    out.push(("TTD", "Trinidad & Tobago Dollar", "$"))
+    out.push(("TWD", "New Taiwan Dollar", "$"))
+    out.push(("TZS", "Tanzanian Shilling", "TSh"))
+    out.push(("UAH", "Ukrainian Hryvnia", "₴"))
+    out.push(("UGX", "Ugandan Shilling", "USh"))
+    out.push(("USD", "US Dollar", "$"))
+    out.push(("UYU", "Uruguayan Peso", "$"))
+    out.push(("UZS", "Uzbekistani Som", "сум"))
+    out.push(("VES", "Venezuelan Bolívar", "Bs."))
+    out.push(("VND", "Vietnamese Dong", "₫"))
+    out.push(("VUV", "Vanuatu Vatu", "VT"))
+    out.push(("WST", "Samoan Tala", "T"))
+    out.push(("XAF", "Central African CFA Franc", "FCFA"))
+    out.push(("XCD", "East Caribbean Dollar", "$"))
+    out.push(("XOF", "West African CFA Franc", "CFA"))
+    out.push(("XPF", "CFP Franc", "₣"))
+    out.push(("YER", "Yemeni Rial", "﷼"))
+    out.push(("ZAR", "South African Rand", "R"))
+    out.push(("ZMW", "Zambian Kwacha", "ZK"))
+    out.push(("ZWL", "Zimbabwean Dollar", "$"))
+    out
+}
+
+pub fn currency_code_for_name(name: str) -> str {
+    let cs = currencies()
+    let i: u64 = 0u64
+    while i < cs.len() {
+        if cs[i].1 == name || cs[i].0 == name { return cs[i].0.clone() }
+        i += 1u64
+    }
+    ""
+}
+
+pub fn currency_name_for_code(code: str) -> str {
+    let cs = currencies()
+    let i: u64 = 0u64
+    while i < cs.len() {
+        if cs[i].0 == code { return cs[i].1.clone() }
+        i += 1u64
+    }
+    code.clone()
+}
+
+/// Bundled USD-based fallback rate (0.0 = unknown code).
+pub fn fallback_rate(code_or_name: str) -> f64 {
+    let code = currency_code_for_name(code_or_name)
+    match code {
+        "USD" => 1.0f64,
+        "EUR" => 0.92f64,
+        "GBP" => 0.78f64,
+        "JPY" => 155.0f64,
+        "CNY" => 7.1f64,
+        "CHF" => 0.88f64,
+        "CAD" => 1.36f64,
+        "AUD" => 1.5f64,
+        "NZD" => 1.63f64,
+        "SEK" => 10.5f64,
+        "NOK" => 10.6f64,
+        "DKK" => 6.85f64,
+        "PLN" => 3.95f64,
+        "CZK" => 22.8f64,
+        "HUF" => 360.0f64,
+        "RON" => 4.58f64,
+        "BGN" => 1.8f64,
+        "TRY" => 34.0f64,
+        "RUB" => 92.0f64,
+        "UAH" => 41.0f64,
+        "INR" => 83.5f64,
+        "IDR" => 15900.0f64,
+        "MYR" => 4.45f64,
+        "PHP" => 57.5f64,
+        "SGD" => 1.33f64,
+        "THB" => 35.5f64,
+        "VND" => 25300.0f64,
+        "KRW" => 1360.0f64,
+        "HKD" => 7.8f64,
+        "TWD" => 32.0f64,
+        "BRL" => 5.75f64,
+        "MXN" => 19.6f64,
+        "ARS" => 1000.0f64,
+        "CLP" => 950.0f64,
+        "COP" => 4050.0f64,
+        "PEN" => 3.78f64,
+        "ZAR" => 18.2f64,
+        "NGN" => 1600.0f64,
+        "EGP" => 48.5f64,
+        "MAD" => 9.9f64,
+        "DZD" => 135.5f64,
+        "TND" => 3.12f64,
+        "AED" => 3.6725f64,
+        "SAR" => 3.75f64,
+        "QAR" => 3.64f64,
+        "KWD" => 0.307f64,
+        "BHD" => 0.376f64,
+        "OMR" => 0.3845f64,
+        "JOD" => 0.709f64,
+        "ILS" => 3.7f64,
+        "PKR" => 278.0f64,
+        "BDT" => 119.0f64,
+        "LKR" => 300.0f64,
+        "NPR" => 133.6f64,
+        "IRR" => 42000.0f64,
+        "IQD" => 1310.0f64,
+        "LYD" => 4.85f64,
+        "ETB" => 120.0f64,
+        "KES" => 129.0f64,
+        "TZS" => 2650.0f64,
+        "UGX" => 3700.0f64,
+        "GHS" => 15.5f64,
+        "XOF" => 604.0f64,
+        "XAF" => 604.0f64,
+        _ => 0.0f64,
+    }
+}
+
+pub fn currency_names() -> Vec<str> {
+    let cs = currencies()
+    let out: Vec<str> = []
+    let i: u64 = 0u64
+    while i < cs.len() {
+        out.push(cs[i].1.clone())
+        i += 1u64
+    }
+    out
+}

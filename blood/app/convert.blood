@@ -1,0 +1,169 @@
+/// Unit and currency conversion (docs/06), porting src/convert.rs and
+/// src/data/units.rs. Formats target values with fmt.automatic.
+namespace radix
+
+pub fn category_name(lang: u32, cat: u32) -> str {
+    let key = match cat {
+        0u32 => "Angle"
+        1u32 => "Area"
+        2u32 => "Currency"
+        3u32 => "Digital Storage"
+        4u32 => "Duration"
+        5u32 => "Energy"
+        6u32 => "Frequency"
+        7u32 => "Length"
+        8u32 => "Mass"
+        9u32 => "Number Base"
+        10u32 => "Pressure"
+        11u32 => "Speed"
+        12u32 => "Temperature"
+        _ => "Volume"
+    }
+    tr(lang, key)
+}
+
+pub fn category_defaults(cat: u32) -> (str, str) {
+    match cat {
+        0u32 => ("Degrees (Decimal)", "Radians")
+        2u32 => ("Algerian Dinar", "Algerian Dinar")
+        3u32 => ("Bytes", "Bytes")
+        4u32 => ("Days", "Days")
+        5u32 => ("Joules", "Joules")
+        6u32 => ("Hertz", "Hertz")
+        7u32 => ("Kilometers", "Miles")
+        8u32 => ("Grams", "Grams")
+        9u32 => ("Decimal", "Decimal")
+        10u32 => ("Pascals", "Pascals")
+        11u32 => ("Kilometers per Hour", "Kilometers per Hour")
+        12u32 => ("Celsius", "Celsius")
+        13u32 => ("Cubic Meters", "Cubic Meters")
+        _ => ("Square Meters", "Square Meters")
+    }
+}
+
+pub fn category_slot(cat: u32) -> str {
+    match cat {
+        2u32 => "ⓘ"
+        9u32 => ""
+        12u32 => "+/−"
+        0u32 => "°′″"
+        _ => ""
+    }
+}
+
+pub fn category_units(cat: u32) -> Vec<str> {
+    if cat == 2u32 { return currency_names() }
+    if cat == 9u32 { return ["Binary", "Octal", "Decimal", "Hexadecimal"] }
+    if cat == 12u32 { return ["Celsius", "Fahrenheit", "Kelvin", "Rankine"] }
+    unit_names(cat)
+}
+
+fn temp_to_kelvin(v: f64, from: str) -> f64 {
+    match from {
+        "Celsius" => v + 273.15
+        "Fahrenheit" => (v + 459.67) * 5.0 / 9.0
+        "Kelvin" => v
+        "Rankine" => v * 5.0 / 9.0
+        _ => v
+    }
+}
+
+fn temp_from_kelvin(v: f64, to: str) -> f64 {
+    match to {
+        "Celsius" => v - 273.15
+        "Fahrenheit" => v * 9.0 / 5.0 - 459.67
+        "Kelvin" => v
+        "Rankine" => v * 9.0 / 5.0
+        _ => v
+    }
+}
+
+fn base_of(name: str) -> u64 {
+    match name {
+        "Binary" => 2u64
+        "Octal" => 8u64
+        "Hexadecimal" => 16u64
+        _ => 10u64
+    }
+}
+
+fn parse_base_int(s: str, radix: u64) -> u64 {
+    if s.is_empty() { return 0u64 }
+    let v = 0u64
+    let i: u64 = 0u64
+    let neg = s.starts_with("-")
+    let start = if neg { 1u64 } else { 0u64 }
+    while i + start < s.len() {
+        let c = s.byte(i + start)
+        let d = if c >= 97u8 && c <= 102u8 { c - 87u8 }
+            else if c >= 65u8 && c <= 70u8 { c - 55u8 }
+            else if c >= 48u8 && c <= 57u8 { c - 48u8 }
+            else { 255u8 }
+        if d.to_u64() >= radix { return 0u64 }
+        v = v * radix + d.to_u64()
+        i += 1u64
+    }
+    if neg { 0u64 - v } else { v }
+}
+
+/// Look up a USD-based rate by currency name or code, with bundled fallback.
+pub fn usd_rate(rates: Vec<(str, f64)>, name_or_code: str) -> f64 {
+    let code = currency_code_for_name(name_or_code)
+    let want = if code.is_empty() { name_or_code } else { code }
+    let i: u64 = 0u64
+    while i < rates.len() {
+        if rates[i].0 == want && rates[i].1 > 0.0 { return rates[i].1 }
+        i += 1u64
+    }
+    fallback_rate(name_or_code)
+}
+
+pub fn currency_convert(rates: Vec<(str, f64)>, from: str, to: str, amount: f64) -> f64 {
+    let rf = usd_rate(rates, from)
+    let rt = usd_rate(rates, to)
+    if rf <= 0.0 || rt <= 0.0 { return std.f64.NAN }
+    amount / rf * rt
+}
+
+/// Convert `val` from `from` to `to` within `cat`, returning the display string
+/// (or "Error" when a currency code has no known rate).
+pub fn convert(
+    cat: u32,
+    from: str,
+    to: str,
+    val: f64,
+    decimals: u32,
+    trailing: bool,
+    group: bool,
+    rates: Vec<(str, f64)>,
+) -> str {
+    if !std.f64.is_finite(val) { return "Error" }
+    if cat == 12u32 {
+        let k = temp_to_kelvin(val, from)
+        return automatic(temp_from_kelvin(k, to), decimals, trailing, group)
+    }
+    if cat == 9u32 {
+        let rb = base_of(from)
+        let u = parse_base_int(std.text.show(val), rb)
+        let tb = base_of(to).to_u32()
+        return to_base(mut u, tb)
+    }
+    if cat == 2u32 {
+        let v = currency_convert(rates, from, to, val)
+        if std.f64.is_nan(v) { return "Error" }
+        return automatic(v, decimals, trailing, group)
+    }
+    let f1 = unit_factor(cat, from)
+    let f2 = unit_factor(cat, to)
+    if f2 == 0.0 { return "Error" }
+    automatic(val * f1 / f2, decimals, trailing, group)
+}
+
+test "convert_temperature_length_and_currency" {
+    let empty: Vec<(str, f64)> = []
+    assert convert(12u32, "Celsius", "Fahrenheit", 100.0, 9u32, false, false, empty) == "212"
+    assert convert(12u32, "Celsius", "Kelvin", 0.0, 9u32, false, false, empty) == "273.15"
+    assert convert(7u32, "Kilometers", "Miles", 1.0, 9u32, false, false, empty) == "0.621371192"
+    let eur_usd = convert(2u32, "Euro", "US Dollar", 100.0, 9u32, false, false, empty)
+    assert eur_usd.starts_with("108.")
+}
