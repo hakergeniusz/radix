@@ -166,6 +166,10 @@ entry.conv-value {
 .help-topic {
     padding: 4px 2px;
 }
+.error-message {
+    color: @error_color;
+    font-size: 12px;
+}
 "
 
 pub extern service RadixSys {
@@ -179,6 +183,7 @@ pub extern service RadixSys {
     fn close_window() = "blood_radix_close_window"
     fn take_pick_payload(out: [u8]) -> i64 = "blood_radix_take_pick_payload"
     fn take_fav_toggle(out: [u8]) -> i64 = "blood_radix_take_fav_toggle"
+    fn take_formula_payload(out: [u8]) -> i64 = "blood_radix_take_formula_payload"
 }
 
 pub struct State {
@@ -322,7 +327,12 @@ priv fn mode_to_name(mode: u32) -> str {
 }
 
 priv fn mode_width(mode: u32) -> i32 {
-    if mode == 0u32 || mode == 4u32 { 360i32 } else { 700i32 }
+    // Narrow modes request 370 outer px: GTK4/X11 CSD reserves ~10px of the
+    // default size for borders/shadow, leaving 360 content px, which is the
+    // AdwPreferencesDialog minimum and matches the reference's measured
+    // ~370px narrow window (docs/11 §1). Requesting 360 left 350 content and
+    // forced the old Preferences open/close resize dance.
+    if mode == 0u32 || mode == 4u32 { 370i32 } else { 700i32 }
 }
 
 priv fn mode_title(lang: u32, mode: u32) -> str {
@@ -610,6 +620,68 @@ priv fn rates_dialog_data(s: State) -> str {
     b.to_str() ?? ""
 }
 
+/// Wire format for the native AdwDialog financial formula sheet (shim kind 1).
+/// I=formula id, T=title, D=description, E=error, B=cancel/calculate labels,
+/// F=field label (in order), V=current field value (in order).
+priv fn formula_dialog_data(s: State) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("I\t${s.dialog_id}\n")
+    b.push_str("T\t${s.dialog_title}\n")
+    b.push_str("D\t${tr(s.lang, s.dialog_desc)}\n")
+    b.push_str("E\t${s.dialog_error}\n")
+    b.push_str("B\t${tr(s.lang, "Cancel")}\t${tr(s.lang, "Calculate")}\n")
+    let fi: u64 = 0u64
+    while fi < s.dialog_fields.len() {
+        b.push_str("F\t${tr(s.lang, s.dialog_fields[fi].clone())}\n")
+        fi += 1u64
+    }
+    let vi: u64 = 0u64
+    while vi < s.dialog_values.len() {
+        b.push_str("V\t${s.dialog_values[vi]}\n")
+        vi += 1u64
+    }
+    b.to_str() ?? ""
+}
+
+/// Wire format for the native Insert Character Code sheet (shim kind 2).
+priv fn charcode_dialog_data(s: State) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("B\t${s.base}\n")
+    b.push_str("T\t${tr(s.lang, "Insert Character Code")}\n")
+    b.push_str("C\t${tr(s.lang, "Character")}\n")
+    b.push_str("O\t${tr(s.lang, "Convert to")}\n")
+    b.push_str("U\t${tr(s.lang, "Unicode Code Point")}\n")
+    b.push_str("X\t${tr(s.lang, "Cancel")}\n")
+    b.push_str("N\t${tr(s.lang, "Insert")}\n")
+    b.to_str() ?? ""
+}
+
+/// Wire format for the native Help window (shim kind 7): T=window title,
+/// P=search placeholder, S=section header, I=topic row (document order).
+priv fn help_dialog_data(lang: u32) -> str {
+    let ui_topics: [str; 4] = ["Using the History View", "Using the Mouse",
+        "Using the Keyboard", "Superscript and Subscript"]
+    let eq_topics: [str; 12] = ["Basic Equations", "Absolute Values", "Bitwise Operations",
+        "Factorials", "Factorization", "Percentages", "Powers and Roots", "Rounding",
+        "Logarithms", "Modulus Division", "Trigonometry", "Variables and Constants"]
+    let b = std.bytes.Bytes.new()
+    b.push_str("T\t${tr(lang, "Radix Help")}\n")
+    b.push_str("P\t${tr(lang, "Search")}\n")
+    b.push_str("S\t${tr(lang, "User Interface")}\n")
+    let i: u64 = 0u64
+    while i < 4u64 {
+        b.push_str("I\t${tr(lang, ui_topics[i].clone())}\n")
+        i += 1u64
+    }
+    b.push_str("S\t${tr(lang, "Equations")}\n")
+    let j: u64 = 0u64
+    while j < 12u64 {
+        b.push_str("I\t${tr(lang, eq_topics[j].clone())}\n")
+        j += 1u64
+    }
+    b.to_str() ?? ""
+}
+
 priv fn completion_data(s: State) -> str {
     let b = std.bytes.Bytes.new()
     b.push_str("V\t${s.currency_show}\t${s.currency_display}\n")
@@ -747,6 +819,18 @@ priv fn sync_native(s: State) needs { RadixSys, Num } {
             let sd = shortcuts_data(s.lang)
             let csd = ui_cstr(sd)
             RadixSys.sync_dialog(4i32, csd)
+        } else if s.dialog_kind == 1u32 {
+            let fd = formula_dialog_data(s)
+            let cfd = ui_cstr(fd)
+            RadixSys.sync_dialog(1i32, cfd)
+        } else if s.dialog_kind == 2u32 {
+            let cd2 = charcode_dialog_data(s)
+            let ccd = ui_cstr(cd2)
+            RadixSys.sync_dialog(2i32, ccd)
+        } else if s.dialog_kind == 5u32 {
+            let hd = help_dialog_data(s.lang)
+            let chd = ui_cstr(hd)
+            RadixSys.sync_dialog(7i32, chd)
         } else if s.rates_open {
             let rd = rates_dialog_data(s)
             let crd = ui_cstr(rd)
@@ -1159,6 +1243,7 @@ priv fn hidden_actions(s: State) -> Vec<adw.app.MenuItem> {
     items.push(adw.app.MenuItem { label: "Calculator Clear", action: "calc-clear", accel: "" })
     items.push(adw.app.MenuItem { label: "Favorite Toggle", action: "fav-toggle", accel: "" })
     items.push(adw.app.MenuItem { label: "Rates Refresh", action: "rates-refresh", accel: "" })
+    items.push(adw.app.MenuItem { label: "Formula Submit", action: "formula-submit", accel: "" })
     let fns = function_catalog()
     let hi: u64 = 0u64
     while hi < fns.len() {
@@ -1893,11 +1978,11 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) needs { RadixSys, Num } {
     v.on_tick(s.fetch_pending, { _ => .PollRates })
     let native_overlay = s.native && ((s.dialog_kind == 3u32 || s.dialog_kind == 4u32) ||
         (s.settings_open && (s.dialog_kind == 0u32 || s.dialog_kind == 8u32)))
-    if s.dialog_kind == 1u32 {
+    if s.dialog_kind == 1u32 && !s.native {
         draw_formula(s, mut v)
         return
     }
-    if s.dialog_kind == 2u32 {
+    if s.dialog_kind == 2u32 && !s.native {
         draw_charcode(s, mut v)
         return
     }
@@ -1917,7 +2002,7 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) needs { RadixSys, Num } {
         draw_shortcuts(s, mut v)
         return
     }
-    if s.dialog_kind == 5u32 {
+    if s.dialog_kind == 5u32 && !s.native {
         draw_help(s, mut v)
         return
     }
@@ -2051,13 +2136,36 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                     persist_state(s)
                 } else if action == "dialog-closed" {
                     if s.rates_open { s.rates_open = false }
-                    if s.dialog_kind == 3u32 || s.dialog_kind == 4u32 {
+                    if s.dialog_kind == 3u32 || s.dialog_kind == 4u32 || s.dialog_kind == 1u32
+                        || s.dialog_kind == 2u32 || s.dialog_kind == 5u32 {
                         s.dialog_kind = 0u32
+                        s.dialog_error = ""
                     } else if s.dialog_kind == 8u32 {
                         s.dialog_kind = 0u32
                         s.settings_open = false
                     } else if s.dialog_kind == 0u32 {
                         s.settings_open = false
+                    }
+                } else if action == "formula-submit" {
+                    let fbuf: [u8; 2048u64] = [0u8; 2048u64]
+                    let payload = take_fixed_payload(fbuf, RadixSys.take_formula_payload(fbuf))
+                    if !payload.is_empty() {
+                        let parts = payload.split("	")
+                        if parts.len() >= 1u64 {
+                            let fid = parts[0u64].clone()
+                            let vals = parts.slice(1u64, parts.len())
+                            let res = calculate_formula(s.lang, fid, vals)
+                            if res.ok {
+                                push_undo(mut s)
+                                s.entry = format_formula_result(res.val)
+                                s.after_result = true
+                                s.result = ""
+                                s.dialog_kind = 0u32
+                                s.dialog_error = ""
+                            } else {
+                                s.dialog_error = res.err.clone()
+                            }
+                        }
                     }
                 } else if action == "calc-equals" {
                     compute(mut s)
@@ -2414,6 +2522,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.sys.Stdio, std.sys.Env } fails { g
     let mode_arg = ""
     let view_arg = ""
     let entry_arg = ""
+    let formula_arg = "Fv"
     let width_arg: i32 = -1i32
     let height_arg: i32 = -1i32
     let i: u64 = 0u64
@@ -2433,6 +2542,9 @@ pub fn main() -> u8 needs { std.sys.Host, std.sys.Stdio, std.sys.Env } fails { g
             i += 2u64
         } else if a == "--view" && i + 1u64 < args.len() {
             view_arg = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--formula" && i + 1u64 < args.len() {
+            formula_arg = args[i + 1u64].clone()
             i += 2u64
         } else if a == "--entry" && i + 1u64 < args.len() {
             entry_arg = args[i + 1u64].clone()
@@ -2464,6 +2576,10 @@ pub fn main() -> u8 needs { std.sys.Host, std.sys.Stdio, std.sys.Env } fails { g
         st.dialog_kind = 4u32
     } else if view_arg == "help" {
         st.dialog_kind = 5u32
+    } else if view_arg == "formula" {
+        open_formula(mut st, formula_arg.clone())
+    } else if view_arg == "charcode" {
+        open_charcode(mut st)
     } else if view_arg == "fx" {
         st.dialog_kind = 6u32
     } else if view_arg == "vars" {
@@ -2472,14 +2588,17 @@ pub fn main() -> u8 needs { std.sys.Host, std.sys.Stdio, std.sys.Env } fails { g
     if dark { st.color_scheme = 2u32 }
     if light { st.color_scheme = 1u32 }
     refresh_pad(mut st)
-    st.native = true
+    let is_shot = screenshot is .Some(_)
+    // Screenshot/CLI capture mode renders the in-Blood fallback views; the
+    // native GTK sheets and the Help window are exercised by the Xvfb live
+    // smoke instead, so a --screenshot run never spawns a second toplevel.
+    st.native = !is_shot
     let started = provide { Net } {
         maybe_start_fetch(st.rates_updated, refresh_to_name(st.refresh_interval))
     }
     if started {
         st.fetch_pending = true
     }
-    let is_shot = screenshot is .Some(_)
     let width = if width_arg > 0i32 { width_arg } else { mode_width(st.mode) }
     let height = if height_arg > 0i32 { height_arg } else { 615i32 }
     let scheme = if st.color_scheme == 2u32 { adw.ColorScheme.ForceDark }
@@ -2512,7 +2631,8 @@ test "radix_mode_helpers" {
     assert word_for_index(2u32) == 32u32
     assert format_from_name("engineering") == 3u32
     assert format_to_name(3u32) == "engineering"
-    assert mode_width(0u32) == 360i32
+    assert mode_width(0u32) == 370i32
+    assert mode_width(4u32) == 370i32
     assert mode_width(1u32) == 700i32
     assert mode_width(5u32) == 700i32
 }
@@ -2561,6 +2681,40 @@ test "native_menu_labels_and_shortcuts" {
     assert !is_fresh_token("+")
     assert !is_fresh_token("mod ")
 
+}
+
+test "native_dialog_wire_data" {
+    let st = State {}
+    st.dialog_id = "Fv"
+    st.dialog_title = "Future Value"
+    st.dialog_desc = "Future value of a series."
+    let fields: Vec<str> = ["Periodic Payment", "Periodic Interest Rate", "Number of Periods"]
+    let values: Vec<str> = ["-100", "0.05", "10"]
+    st.dialog_fields = fields
+    st.dialog_values = values
+    let fd = formula_dialog_data(st)
+    assert fd.contains("I\tFv")
+    assert fd.contains("T\tFuture Value")
+    assert fd.contains("F\tPeriodic Payment")
+    assert fd.contains("F\tNumber of Periods")
+    assert fd.contains("V\t-100")
+    assert fd.contains("V\t10")
+    assert fd.contains("B\tCancel\tCalculate")
+    let cd = charcode_dialog_data(st)
+    assert cd.contains("B\t10")
+    assert cd.contains("C\tCharacter")
+    assert cd.contains("O\tConvert to")
+    assert cd.contains("U\tUnicode Code Point")
+    assert cd.contains("N\tInsert")
+    let hd = help_dialog_data(0u32)
+    assert hd.contains("T\tRadix Help")
+    assert hd.contains("P\tSearch")
+    assert hd.contains("S\tUser Interface")
+    assert hd.contains("S\tEquations")
+    assert hd.contains("I\tUsing the History View")
+    assert hd.contains("I\tTrigonometry")
+    let help_lines = hd.split("\n")
+    assert help_lines.len() >= 20u64
 }
 
 test "ui_views_headless" {

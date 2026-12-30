@@ -95,29 +95,40 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
 - Conversion mode lands on the reference fresh default Angle with Degrees
   (Decimal) → Radians, with a live editable source value entry and the
   conversion keypad; conversion source typing updates the target live.
-- Help view with search filtering, fallback in-window picker pages, and the
-  Conversion pane (category/from/to selectors, live result preview from
-  live/cached/bundled rates, conversion keypad) remain wired for tests/CLI
-  inspection.
-- Financial formula dialogs (Ctrm, Ddb, Fv, Gpm, Pmt, Pv, Rate, Sln, Syd, Term)
-  and Insert Character Code remain in-window form views with validation.
+- **Help (F1)** is a standalone native 700×560 `AdwWindow` ("Radix Help") with
+  an `AdwHeaderBar`, search entry and the reference's two grouped sections
+  (User Interface / Equations); search filters topic rows and hides empty
+  section headers. The in-window Blood view remains as the headless/`--screenshot`
+  fallback.
+- **Financial formula dialogs** (Ctrm, Ddb, Fv, Gpm, Pmt, Pv, Rate, Sln, Syd,
+  Term) are native 340px `AdwDialog` sheets: wrapped description, labeled
+  entries (first field pre-focused with its "0" selected), inline red
+  validation error, Cancel/Calculate. Calculate runs the ported formula,
+  fills the entry with the formatted result and closes without adding a
+  history row; errors keep the sheet open. **Insert Character Code** is a
+  native 300px sheet (Character entry + Unicode Code Point dropdown +
+  Cancel/Insert); Insert writes the code point in the current base at the
+  caret. Both keep the in-window Blood forms as the headless fallback.
+- The mode menu matches the reference order (Basic, Advanced, Financial,
+  Programming, Keyboard, Conversion) with radio state and right-aligned
+  `Ctrl+Alt+*` accelerator labels; the main menu shows its accelerators and
+  F1/Ctrl+,/Ctrl+?/Ctrl+Alt+* keys are wired.
+- Fallback in-window Help/formula/character-code/picker pages remain wired
+  for the headless test backend and `--screenshot` CLI captures.
 - Color scheme follows `--dark`/`--light`, persisted `color_scheme`, or the
   system scheme; UI language follows `RADIX_LANG`/`LANGUAGE`/`LC_ALL`/
   `LC_MESSAGES`/`LANG`.
-- 16/16 Blood tests pass (`blood test --release`), including headless
+- 17/17 Blood tests pass (`blood test --release`), including headless
   `adw.app.TestBackend` UI tests, rates parsing/cache helpers, picker catalog
-  and currency autocompletion tests, factorization vectors, and user-function
-  definition/call vectors.
+  and currency autocompletion tests, factorization vectors, formula/char-code
+  wire-data and user-function definition/call vectors.
 - CLI flags for smoke/debug: `--screenshot PATH`, `--mode basic|advanced|
   financial|programming|keyboard|conversion`, `--view prefs|favorites|about|
-  shortcuts|help|fx|vars`, `--entry TEXT`, `--dark`, `--light`, `--width`,
-  `--height`, `--version`.
+  shortcuts|help|formula|charcode|fx|vars`, `--formula ID`, `--entry TEXT`,
+  `--dark`, `--light`, `--width`, `--height`, `--version`.
 
 ## Remaining gaps
 
-- Help is still an in-window searchable list rather than a full GNOME help
-  window. Financial formula and character-code dialogs remain in-window form
-  views rather than native `AdwDialog` sheets.
 - The Conversion pane still uses stacked AdwComboRow selectors instead of the
   reference's flat category dropdown plus per-row unit popovers; only the
   source row is editable (the target row is read-only), swap/role semantics
@@ -125,9 +136,13 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
   popovers are not implemented.
 - History rows are display-only (not clickable to restore an equation), and
   Alt+←/→ history cycling is not wired.
-- While native Preferences is open on a narrow window, the backdrop window
-  temporarily widens from 360 to 370 (outer width) so libadwaita 1.10's
-  360px minimum preferences sheet fits without an Adwaita width warning.
+- Narrow modes (Basic/Conversion) request a 370px outer window: GTK4/X11 CSD
+  reserves ~10px, leaving the 360px content width that libadwaita 1.10's
+  PreferencesDialog minimum sheet needs. Preferences no longer resizes the
+  backdrop while opening/closing; the window keeps a stable width. On a
+  compositor that maps the default size to the client area this is ~10px
+  wider than the reference's 360 code constant, an accepted environment
+  compensation.
 - GTK 4.24 under bare Xvfb emits `gdk_frame_timings_submitted()` warnings when
   GtkPopover surfaces animate; the smoke script runs live menus/pickers and
   completion shots without `G_DEBUG=fatal-warnings` and keeps static surfaces,
