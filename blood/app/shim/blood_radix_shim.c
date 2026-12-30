@@ -5,6 +5,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
+#include <time.h>
+#include <curl/curl.h>
 #include <unistd.h>
 #include <pthread.h>
 
@@ -56,8 +59,96 @@ extern void gtk_list_box_set_activate_on_single_click(void *box, int single);
 extern void *gtk_settings_get_default(void);
 extern void gtk_init(void);
 extern void g_object_set(void *object, const char *property, ...);
+extern void gtk_window_close(void *window);
+extern int g_spawn_async(const char *working_directory, char **argv, char **envp,
+    int flags, void (*child_setup)(void *), void *user_data, int *child_pid, GError **error);
+extern char **environ;
+
+extern void gtk_editable_insert_text(void *editable, const char *new_text, int new_text_length, int *position);
+extern void gtk_editable_delete_text(void *editable, int start_pos, int end_pos);
+extern int gtk_editable_get_position(void *editable);
+extern void gtk_editable_set_position(void *editable, int position);
+extern int gtk_editable_get_selection_bounds(void *editable, int *start_pos, int *end_pos);
+extern void gtk_editable_select_region(void *editable, int start_pos, int end_pos);
+extern int gtk_widget_has_focus(void *widget);
+extern void gtk_widget_grab_focus(void *widget);
+extern void *gtk_entry_new(void);
+extern void gtk_entry_set_placeholder_text(void *entry, const char *text);
+extern void gtk_widget_set_tooltip_text(void *widget, const char *text);
+extern void *gtk_button_new_with_label(const char *label);
+extern void *gtk_switch_new(void);
+extern void gtk_switch_set_active(void *sw, int active);
+extern int gtk_switch_get_active(void *sw);
+extern void gtk_widget_set_vexpand(void *widget, int expand);
+extern void gtk_widget_set_halign(void *widget, int align);
+extern void gtk_list_box_set_selection_mode(void *box, int mode);
+extern void gtk_label_set_wrap(void *label, int wrap);
+extern void *gtk_event_controller_key_new(void);
+extern void gtk_widget_add_controller(void *widget, void *controller);
+extern void gtk_event_controller_set_propagation_phase(void *controller, int phase);
+extern void *adw_dialog_new(void);
+extern void adw_dialog_set_child(void *self, void *child);
+extern void *adw_navigation_page_new(void *child, const char *title);
+extern void adw_preferences_dialog_push_subpage(void *self, void *page);
+extern void *adw_header_bar_new(void);
+extern void adw_header_bar_set_title_widget(void *self, void *widget);
+extern void *gtk_box_new(int orientation, int spacing);
+extern void gtk_box_append(void *box, void *child);
+extern void *gtk_label_new(const char *text);
+extern void gtk_label_set_text(void *label, const char *text);
+extern void gtk_label_set_xalign(void *label, float xalign);
+extern void gtk_widget_set_hexpand(void *widget, int expand);
+extern void gtk_widget_set_visible(void *widget, int visible);
+extern void gtk_widget_set_size_request(void *widget, int w, int h);
+extern void gtk_widget_set_margin_start(void *widget, int margin);
+extern void gtk_widget_set_margin_end(void *widget, int margin);
+extern void gtk_widget_set_margin_top(void *widget, int margin);
+extern void gtk_widget_set_margin_bottom(void *widget, int margin);
+extern void gtk_widget_add_css_class(void *widget, const char *css_class);
+extern void *gtk_list_box_new(void);
+extern void gtk_list_box_append(void *box, void *row);
+extern void gtk_list_box_remove(void *box, void *row);
+extern void *gtk_list_box_row_new(void);
+extern void gtk_list_box_row_set_child(void *row, void *child);
+extern void *gtk_scrolled_window_new(void);
+extern void gtk_scrolled_window_set_child(void *sw, void *child);
+extern void gtk_scrolled_window_set_policy(void *sw, int hpolicy, int vpolicy);
+extern void *gtk_search_entry_new(void);
+extern void gtk_search_entry_set_placeholder_text(void *entry, const char *text);
+extern void *gtk_image_new_from_icon_name(const char *icon_name);
+extern void *g_object_set_data_full(void *object, const char *key, void *data, void (*destroy)(void *));
+extern void *g_object_set_data(void *object, const char *key, void *data);
+extern void *g_object_get_data(void *object, const char *key);
+extern char *g_strdup(const char *str);
+extern void g_free(void *mem);
 
 extern char *getenv(const char *name);
+extern long readlink(const char *path, char *buf, size_t bufsiz);
+
+static char g_rdx_pick_pending[512] = "";
+static int32_t g_rdx_pick_pending_set = 0;
+static char g_rdx_fav_pending[96] = "";
+static int32_t g_rdx_fav_pending_set = 0;
+
+int64_t blood_radix_take_pick_payload(uint8_t *out, size_t cap) {
+    if (!g_rdx_pick_pending_set || !out) return -1;
+    size_t n = strlen(g_rdx_pick_pending);
+    if (n > cap) n = cap;
+    memcpy(out, g_rdx_pick_pending, n);
+    g_rdx_pick_pending_set = 0;
+    g_rdx_pick_pending[0] = '\0';
+    return (int64_t)n;
+}
+
+int64_t blood_radix_take_fav_toggle(uint8_t *out, size_t cap) {
+    if (!g_rdx_fav_pending_set || !out) return -1;
+    size_t n = strlen(g_rdx_fav_pending);
+    if (n > cap) n = cap;
+    memcpy(out, g_rdx_fav_pending, n);
+    g_rdx_fav_pending_set = 0;
+    g_rdx_fav_pending[0] = '\0';
+    return (int64_t)n;
+}
 
 void blood_radix_pin_decorations(void) {
     gtk_init();
@@ -94,84 +185,74 @@ void blood_radix_set_width(int32_t width) {
 
 #define FETCH_CAP 262144u
 static uint8_t g_fetch_buf[FETCH_CAP];
-static volatile int32_t g_fetch_len = -1;
+static volatile int32_t g_fetch_len = 0;
 static volatile int32_t g_fetch_state = 0; // 0 idle, 1 running, 2 ready, 3 failed
-static char *g_fetch_url = NULL;
+static int g_curl_ready = 0;
 
-typedef struct {
-    GFile *file;
-    GMainContext *ctx;
-    GCancellable *cancel;
-    int done;
-} FetchJob;
+static size_t fetch_write_cb(char *ptr, size_t size, size_t nmemb, void *userdata) {
+    (void)userdata;
+    size_t n = size * nmemb;
+    int32_t cur = g_fetch_len;
+    if (cur < 0 || (size_t)cur + n > FETCH_CAP) return 0u;
+    memcpy(g_fetch_buf + (size_t)cur, ptr, n);
+    g_fetch_len = cur + (int32_t)n;
+    return n;
+}
 
-static void fetch_cb(GObject *source, GAsyncResult *res, void *user_data) {
-    (void)source;
-    FetchJob *job = (FetchJob *)user_data;
-    char *contents = NULL;
-    size_t len = 0;
-    if (g_file_load_contents_finish(job->file, res, &contents, &len, NULL, NULL)
-        && contents && len > 0) {
-        if (len > FETCH_CAP) len = FETCH_CAP;
-        memcpy(g_fetch_buf, contents, len);
-        g_fetch_len = (int32_t)len;
+static void *fetch_worker(void *arg) {
+    char *url = (char *)arg;
+    CURL *curl = curl_easy_init();
+    if (!curl) {
+        free(url);
+        __atomic_store_n(&g_fetch_state, 3, __ATOMIC_RELEASE);
+        return NULL;
+    }
+    curl_easy_setopt(curl, CURLOPT_URL, url);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 6L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 8L);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Radix/51.0");
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, fetch_write_cb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, NULL);
+    g_fetch_len = 0;
+    CURLcode rc = curl_easy_perform(curl);
+    if (rc == CURLE_OK && g_fetch_len > 0) {
         __atomic_store_n(&g_fetch_state, 2, __ATOMIC_RELEASE);
     } else {
         __atomic_store_n(&g_fetch_state, 3, __ATOMIC_RELEASE);
     }
-    if (contents) g_free(contents);
-    job->done = 1;
-}
-
-static void *fetch_worker(void *arg) {
-    FetchJob *job = (FetchJob *)arg;
-    g_main_context_push_thread_default(job->ctx);
-    g_file_load_contents_async(job->file, job->cancel, fetch_cb, job);
-    int64_t start = g_get_monotonic_time();
-    while (!job->done && g_get_monotonic_time() - start < 8000000LL) {
-        g_main_context_iteration(job->ctx, false);
-        if (!job->done) g_usleep(10000);
-    }
-    if (!job->done) {
-        g_cancellable_cancel(job->cancel);
-        for (int i = 0; i < 20 && !job->done; i++) {
-            g_main_context_iteration(job->ctx, false);
-            g_usleep(5000);
-        }
-        __atomic_store_n(&g_fetch_state, 3, __ATOMIC_RELEASE);
-    }
-    g_main_context_pop_thread_default(job->ctx);
-    g_object_unref(job->file);
-    g_object_unref(job->cancel);
-    g_main_context_unref(job->ctx);
-    free(job);
+    curl_easy_cleanup(curl);
+    free(url);
     return NULL;
 }
 
-// Returns 1 if a new fetch was started, 0 if one is already running.
+// Returns 1 if a new fetch was started, 0 if one is already running/ready.
+// A previous failed fetch (state 3) is cleared so a retry can start.
 int32_t blood_radix_start_fetch(const char *url) {
+    int32_t prev = __atomic_load_n(&g_fetch_state, __ATOMIC_ACQUIRE);
+    if (prev == 3) {
+        __atomic_store_n(&g_fetch_state, 0, __ATOMIC_RELEASE);
+    }
     int32_t expected = 0;
     if (!__atomic_compare_exchange_n(&g_fetch_state, &expected, 1, false,
                                      __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         return 0;
     }
-    if (!url) { __atomic_store_n(&g_fetch_state, 3, __ATOMIC_RELEASE); return 0; }
-    if (g_fetch_url) { free(g_fetch_url); g_fetch_url = NULL; }
+    g_fetch_len = 0;
+    if (!url || !*url) { __atomic_store_n(&g_fetch_state, 3, __ATOMIC_RELEASE); return 0; }
+    if (!g_curl_ready) {
+        curl_global_init(CURL_GLOBAL_DEFAULT);
+        g_curl_ready = 1;
+    }
     size_t n = strlen(url) + 1u;
-    g_fetch_url = (char *)malloc(n);
-    if (!g_fetch_url) { __atomic_store_n(&g_fetch_state, 3, __ATOMIC_RELEASE); return 0; }
-    memcpy(g_fetch_url, url, n);
-    FetchJob *job = (FetchJob *)calloc(1u, sizeof(FetchJob));
-    if (!job) { __atomic_store_n(&g_fetch_state, 3, __ATOMIC_RELEASE); return 0; }
-    job->file = g_file_new_for_uri(g_fetch_url);
-    job->ctx = g_main_context_new();
-    job->cancel = g_cancellable_new();
+    char *copy = (char *)malloc(n);
+    if (!copy) { __atomic_store_n(&g_fetch_state, 3, __ATOMIC_RELEASE); return 0; }
+    memcpy(copy, url, n);
     pthread_t tid;
-    if (pthread_create(&tid, NULL, fetch_worker, job) != 0) {
-        g_object_unref(job->file);
-        g_object_unref(job->cancel);
-        g_main_context_unref(job->ctx);
-        free(job);
+    if (pthread_create(&tid, NULL, fetch_worker, copy) != 0) {
+        free(copy);
         __atomic_store_n(&g_fetch_state, 3, __ATOMIC_RELEASE);
         return 0;
     }
@@ -179,7 +260,15 @@ int32_t blood_radix_start_fetch(const char *url) {
     return 1;
 }
 
-// 0 pending/running, 1 ready, 2 failed.
+int32_t blood_radix_start_rates_fetch(void) {
+    return blood_radix_start_fetch("https://open.er-api.com/v6/latest/USD");
+}
+
+int64_t blood_radix_now_unix(void) {
+    return (int64_t)time(NULL);
+}
+
+// 0 idle, 1 running, 2 ready, 3 failed.
 int32_t blood_radix_poll_fetch(void) {
     return __atomic_load_n(&g_fetch_state, __ATOMIC_ACQUIRE);
 }
@@ -361,6 +450,25 @@ static void *rdx_find_root(void **main_btn, void **mode_btn) {
     return root;
 }
 
+void blood_radix_spawn_new_window(void) {
+    if (!gtk_is_initialized()) return;
+    char exe[4096];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1u);
+    if (n <= 0) return;
+    exe[n] = '\0';
+    char *argv[2] = { exe, NULL };
+    int pid = 0;
+    (void)g_spawn_async(NULL, argv, environ, 0, NULL, NULL, &pid, NULL);
+}
+
+void blood_radix_close_window(void) {
+    if (!gtk_is_initialized()) return;
+    void *main_btn = NULL;
+    void *mode_btn = NULL;
+    void *win = rdx_find_root(&main_btn, &mode_btn);
+    if (win) gtk_window_close(win);
+}
+
 static void rdx_menu_add(void *menu, const char *label, const char *action) {
     void *item = g_menu_item_new(label, action);
     g_menu_append_item(menu, item);
@@ -394,18 +502,19 @@ static void rdx_split_lines(const char *text, char **lines, int max_lines, char 
 void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t scheme, int32_t has_history, const char *fx_data, const char *vars_data);
 void blood_radix_sync_dialog(int32_t kind, const char *data);
 static void rdx_apply_pickers(void *root, const char *fx_data, const char *vars_data);
+static void rdx_comp_attach(void);
 
 static char g_rdx_pending_labels[4096] = "";
 static int32_t g_rdx_pending_mode = 0;
 static int32_t g_rdx_pending_format = 0;
 static int32_t g_rdx_pending_scheme = 0;
 static int32_t g_rdx_pending_history = 1;
-static char g_rdx_pending_fx[16384] = "";
-static char g_rdx_pending_vars[16384] = "";
+static char g_rdx_pending_fx[32768] = "";
+static char g_rdx_pending_vars[32768] = "";
 static int32_t g_rdx_retry_count = 0;
 static unsigned int g_rdx_retry_id = 0;
 static int32_t g_rdx_pending_dialog_kind = 0;
-static char g_rdx_pending_dialog_data[8192] = "";
+static char g_rdx_pending_dialog_data[32768] = "";
 static int32_t g_rdx_dialog_retry_count = 0;
 static unsigned int g_rdx_dialog_retry_id = 0;
 
@@ -474,6 +583,7 @@ void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t
     if (!app) return;
     rdx_ensure_actions(app);
     rdx_apply_pickers(win, fx_data, vars_data);
+    rdx_comp_attach();
     rdx_set_action_state(g_rdx_mode_action, MODE_KEY_BY_INDEX(mode));
     rdx_set_action_state(g_rdx_fmt_action, FORMAT_KEY_BY_INDEX(format));
     rdx_set_action_state(g_rdx_theme_action, SCHEME_KEY_BY_INDEX(scheme));
@@ -544,9 +654,83 @@ void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t
 
 static void *g_rdx_dialog = NULL;
 static int32_t g_rdx_dialog_kind = 0;
+static void on_rdx_dialog_closed(void *dialog, void *data);
 static void rdx_prefs_cleanup(void);
 static void rdx_prefs_build_and_present(void *win, const char *data);
 static void rdx_prefs_update(const char *data);
+extern void adw_dialog_set_title(void *self, const char *title);
+extern void adw_dialog_set_content_width(void *self, int width);
+
+static void on_rates_refresh_clicked(void *btn, void *data) {
+    (void)btn;
+    (void)data;
+    if (g_rdx_app) g_action_group_activate_action(g_rdx_app, "rates-refresh", NULL);
+}
+
+static void rdx_rates_dialog_present(void *win, const char *data) {
+    void *dlg = adw_dialog_new();
+    if (!dlg) return;
+    g_object_ref_sink(dlg);
+    char buf[4096];
+    char *L[16];
+    rdx_split_lines(data ? data : "", L, 16, buf, sizeof buf);
+    const char *title = "Exchange Rate Details";
+    const char *unit1 = "";
+    const char *unit2 = "";
+    const char *updated = "";
+    const char *source = "";
+    const char *refresh_lbl = "Refresh Rates";
+    for (int i = 0; i < 16 && L[i][0] != '\0'; i++) {
+        if (L[i][0] == 'T' && L[i][1] == '\t') title = L[i] + 2;
+        else if (L[i][0] == 'U' && L[i][1] == '\t') unit1 = L[i] + 2;
+        else if (L[i][0] == 'V' && L[i][1] == '\t') unit2 = L[i] + 2;
+        else if (L[i][0] == 'D' && L[i][1] == '\t') updated = L[i] + 2;
+        else if (L[i][0] == 'S' && L[i][1] == '\t') source = L[i] + 2;
+        else if (L[i][0] == 'R' && L[i][1] == '\t') refresh_lbl = L[i] + 2;
+    }
+    adw_dialog_set_title(dlg, title);
+    adw_dialog_set_content_width(dlg, 330);
+    void *vbox = gtk_box_new(1, 12);
+    gtk_widget_set_margin_top(vbox, 16);
+    gtk_widget_set_margin_bottom(vbox, 16);
+    gtk_widget_set_margin_start(vbox, 16);
+    gtk_widget_set_margin_end(vbox, 16);
+    const char *units[2] = { unit1, unit2 };
+    for (int u = 0; u < 2; u++) {
+        if (!units[u] || !*units[u]) continue;
+        void *card = gtk_box_new(1, 4);
+        gtk_widget_add_css_class(card, "card");
+        gtk_widget_set_margin_top(card, 8);
+        gtk_widget_set_margin_bottom(card, 8);
+        gtk_widget_set_margin_start(card, 8);
+        gtk_widget_set_margin_end(card, 8);
+        void *heading = gtk_label_new(units[u]);
+        gtk_label_set_xalign(heading, 0.0f);
+        gtk_widget_add_css_class(heading, "heading");
+        gtk_box_append(card, heading);
+        void *upd = gtk_label_new(updated);
+        gtk_label_set_xalign(upd, 0.0f);
+        gtk_box_append(card, upd);
+        void *src = gtk_label_new(source);
+        gtk_label_set_xalign(src, 0.0f);
+        gtk_label_set_wrap(src, 1);
+        gtk_widget_add_css_class(src, "dim-label");
+        gtk_box_append(card, src);
+        gtk_widget_set_visible(card, 1);
+        gtk_box_append(vbox, card);
+    }
+    void *refresh = gtk_button_new_with_label(refresh_lbl);
+    gtk_widget_add_css_class(refresh, "suggested-action");
+    g_signal_connect_data(refresh, "clicked", (BloodGCallback)on_rates_refresh_clicked, NULL, NULL, 0);
+    gtk_widget_set_visible(refresh, 1);
+    gtk_box_append(vbox, refresh);
+    adw_dialog_set_child(dlg, vbox);
+    g_signal_connect_data(dlg, "closed", (BloodGCallback)on_rdx_dialog_closed, NULL, NULL, 0);
+    g_rdx_dialog = dlg;
+    g_rdx_dialog_kind = 6;
+    adw_dialog_present(dlg, win);
+    g_object_unref(dlg);
+}
 
 static void on_rdx_dialog_closed(void *dialog, void *data) {
     (void)dialog;
@@ -558,8 +742,8 @@ static void on_rdx_dialog_closed(void *dialog, void *data) {
     if (g_rdx_app) g_action_group_activate_action(g_rdx_app, "dialog-closed", NULL);
 }
 
-// Present/close native dialog surfaces. kind: 0 none, 3 About, 4 Shortcuts.
-// `data` is the version string for About and packed shortcuts for Shortcuts.
+// Present/close native dialog surfaces. kind: 0 none, 3 About, 4 Shortcuts,
+// 5 Preferences, 6 Exchange Rate Details.
 void blood_radix_sync_dialog(int32_t kind, const char *data) {
     if (!gtk_is_initialized()) return;
     if (kind == 5 && g_rdx_dialog_kind == 5) {
@@ -575,7 +759,7 @@ void blood_radix_sync_dialog(int32_t kind, const char *data) {
         if (old_kind == 5) rdx_prefs_cleanup();
         adw_dialog_close(old);
     }
-    if (kind != 3 && kind != 4 && kind != 5) return;
+    if (kind != 3 && kind != 4 && kind != 5 && kind != 6) return;
     void *main_btn = NULL;
     void *mode_btn = NULL;
     void *win = rdx_find_root(&main_btn, &mode_btn);
@@ -592,6 +776,10 @@ void blood_radix_sync_dialog(int32_t kind, const char *data) {
     if (app) g_rdx_app = app;
     if (kind == 5) {
         rdx_prefs_build_and_present(win, data ? data : "");
+        return;
+    }
+    if (kind == 6) {
+        rdx_rates_dialog_present(win, data ? data : "");
         return;
     }
     if (kind == 3) {
@@ -653,8 +841,9 @@ void blood_radix_popup_main_menu(void) {
 
 // ---------------------------------------------------------------------------
 // Anchored f(x) and variables/constants picker popovers attached to keypad
-// buttons. Built from catalog data supplied by Blood; row activation calls
-// hidden app actions (`insert-fx-N` / `insert-var-N`).
+// buttons. Data is supplied by Blood (catalog banks, user functions/variables,
+// localized labels); row activation inserts into the entry at the caret and
+// variable deletion routes back through hidden app actions.
 // ---------------------------------------------------------------------------
 extern void *gtk_popover_new(void);
 extern void gtk_widget_set_parent(void *widget, void *parent);
@@ -665,6 +854,7 @@ extern void gtk_popover_set_child(void *popover, void *child);
 extern void *gtk_box_new(int orientation, int spacing);
 extern void gtk_box_append(void *box, void *child);
 extern void *gtk_label_new(const char *text);
+extern void gtk_label_set_text(void *label, const char *text);
 extern void gtk_label_set_xalign(void *label, float xalign);
 extern void gtk_widget_set_hexpand(void *widget, int expand);
 extern void gtk_widget_set_visible(void *widget, int visible);
@@ -682,46 +872,76 @@ extern void gtk_list_box_row_set_child(void *row, void *child);
 extern void *gtk_scrolled_window_new(void);
 extern void gtk_scrolled_window_set_child(void *sw, void *child);
 extern void gtk_scrolled_window_set_policy(void *sw, int hpolicy, int vpolicy);
-extern void *gtk_stack_new(void);
-extern void gtk_stack_add_named(void *stack, void *child, const char *name);
-extern void gtk_stack_set_visible_child_name(void *stack, const char *name);
 extern void *gtk_search_entry_new(void);
 extern void gtk_search_entry_set_placeholder_text(void *entry, const char *text);
 extern const char *gtk_editable_get_text(void *editable);
+extern void gtk_editable_set_text(void *editable, const char *text);
 extern void *gtk_image_new_from_icon_name(const char *icon_name);
 extern void *g_object_set_data_full(void *object, const char *key, void *data, void (*destroy)(void *));
 extern void *g_object_get_data(void *object, const char *key);
 extern char *g_strdup(const char *str);
 extern void g_free(void *mem);
+extern void gtk_widget_set_sensitive(void *widget, int sensitive);
+extern void gtk_widget_set_valign(void *widget, int align);
+extern void gtk_widget_set_halign(void *widget, int align);
+extern void gtk_widget_set_vexpand(void *widget, int expand);
+extern int gtk_widget_get_visible(void *widget);
+extern int gtk_list_box_row_get_index(void *row);
+extern void *g_object_set_data(void *object, const char *key, void *data);
 
 typedef struct {
-    char cat[48];
-    char label[128];
-    int32_t idx;
-    char kind;
+    char cat[64];
+    char search[96];
+    char label[192];
+    char token[96];
+    char kind; // 'F' builtin function, 'U' user function, 'V' constant
 } RdxPickItem;
 
 typedef struct {
+    char name[64];
+    int32_t defined;
+} RdxPickCat;
+
+typedef struct {
     void *app;
-    void *stack;
     void *list;
     void *search;
     void *popover;
+    void *entry_name;
+    void *entry_assign;
+    void *arg_label;
+    void *user_list;
+    void *user_box;
     int32_t n;
-    RdxPickItem items[160];
-    char cats[32][48];
+    RdxPickItem items[256];
+    RdxPickCat cats[32];
     int32_t ncat;
     int32_t in_results;
-    char placeholder[64];
-    char action_prefix[16];
+    int32_t is_fx;
+    int32_t arg_count;
+    char placeholder[96];
+    char no_funcs[128];
+    char args_tip[128];
+    char insert_tip[128];
+    char constants_hdr[96];
+    char delete_tip[96];
+    char assign_ph[128];
+    char underscore_lbl[256];
+    char rand_lbl[48];
+    int32_t nuser;
+    char user_names[64][64];
+    char user_labels[64][192];
+    char raw_data[32768];
 } RdxPicker;
 
 typedef struct {
     RdxPicker *p;
-    int32_t kind; // 0 category, 1 back, 2 item
+    int32_t kind; // 0 category, 1 back, 2 item, 3 underscore, 4 rand, 5 header, 6 disabled
     int32_t idx;
     int32_t cat;
 } RdxRowInfo;
+
+static void on_rdx_user_delete(void *button, void *data);
 
 static void rdx_pick_clear_list(void *list) {
     void *child = gtk_widget_get_first_child(list);
@@ -752,13 +972,78 @@ static int rdx_contains_ci(const char *hay, const char *needle) {
     return 0;
 }
 
-static void rdx_pick_add_row(RdxPicker *p, void *list, const char *label, int32_t kind, int32_t idx, int32_t cat, gboolean chevron) {
+static void rdx_copy_field(const char *line, size_t len, int want, char *out, size_t cap) {
+    if (cap == 0u) return;
+    out[0] = '\0';
+    size_t pos = 0u;
+    int idx = 0;
+    while (pos <= len) {
+        size_t start = pos;
+        while (pos < len && line[pos] != '\t') pos++;
+        if (idx == want) {
+            size_t n = pos - start;
+            if (n + 1u > cap) n = cap - 1u;
+            memcpy(out, line + start, n);
+            out[n] = '\0';
+            return;
+        }
+        idx++;
+        if (pos >= len) break;
+        pos++;
+    }
+}
+
+static int rdx_to_int_field(const char *line, size_t len, int want) {
+    char tmp[32];
+    rdx_copy_field(line, len, want, tmp, sizeof tmp);
+    int v = 0;
+    for (const char *p = tmp; *p >= '0' && *p <= '9'; p++) v = v * 10 + (*p - '0');
+    return v;
+}
+
+static void rdx_insert_into_entry(const char *text) {
+    if (!text || !*text) return;
+    if (!gtk_is_initialized()) return;
+    void *main_btn = NULL;
+    void *mode_btn = NULL;
+    void *root = rdx_find_root(&main_btn, &mode_btn);
+    if (!root) return;
+    void *entry = rdx_find_class(root, "entry-text");
+    if (!entry) return;
+    int pos = gtk_editable_get_position(entry);
+    const char *cur = gtk_editable_get_text(entry);
+    int chars = 0;
+    if (cur) {
+        for (const char *p = cur; *p; p++) {
+            if (((unsigned char)*p & 0xC0u) != 0x80u) chars++;
+        }
+    }
+    if (pos < 0) pos = 0;
+    if (pos > chars) pos = chars;
+    gtk_widget_grab_focus(entry);
+    gtk_editable_select_region(entry, pos, pos);
+    gtk_editable_insert_text(entry, text, -1, &pos);
+    gtk_editable_select_region(entry, pos, pos);
+}
+
+static void rdx_pick_finish_insert(RdxPicker *p, const char *text) {
+    if (p && p->popover) gtk_popover_popdown(p->popover);
+    rdx_insert_into_entry(text);
+}
+
+
+static void rdx_pick_add_row(RdxPicker *p, int32_t kind, int32_t idx, int32_t cat,
+                             const char *label, gboolean chevron, gboolean back, gboolean interactive) {
     void *row = gtk_list_box_row_new();
     void *box = gtk_box_new(0, 8);
     gtk_widget_set_margin_start(box, 14);
     gtk_widget_set_margin_end(box, 14);
     gtk_widget_set_margin_top(box, 11);
     gtk_widget_set_margin_bottom(box, 11);
+    if (back) {
+        void *img = gtk_image_new_from_icon_name("pan-start-symbolic");
+        gtk_box_append(box, img);
+    }
     void *lbl = gtk_label_new(label ? label : "");
     gtk_label_set_xalign(lbl, 0.0f);
     gtk_widget_set_hexpand(lbl, 1);
@@ -768,10 +1053,17 @@ static void rdx_pick_add_row(RdxPicker *p, void *list, const char *label, int32_
         gtk_box_append(box, img);
     }
     gtk_list_box_row_set_child(row, box);
-    gtk_list_box_row_set_activatable(row, 1);
+    gtk_list_box_row_set_activatable(row, interactive ? 1 : 0);
     gtk_widget_set_visible(box, 1);
     gtk_widget_set_visible(lbl, 1);
     gtk_widget_set_visible(row, 1);
+    if (kind == 5) {
+        gtk_widget_add_css_class(lbl, "heading");
+        gtk_widget_set_margin_top(lbl, 8);
+    }
+    if (!interactive && kind == 6) {
+        gtk_widget_set_sensitive(row, 0);
+    }
     RdxRowInfo *ri = (RdxRowInfo *)malloc(sizeof(RdxRowInfo));
     if (ri) {
         ri->p = p;
@@ -780,7 +1072,7 @@ static void rdx_pick_add_row(RdxPicker *p, void *list, const char *label, int32_
         ri->cat = cat;
         g_object_set_data_full(row, "rdx-ri", ri, free);
     }
-    gtk_list_box_append(list, row);
+    gtk_list_box_append(p->list, row);
 }
 
 static void rdx_pick_show_categories(RdxPicker *p) {
@@ -788,56 +1080,197 @@ static void rdx_pick_show_categories(RdxPicker *p) {
     rdx_pick_clear_list(p->list);
     p->in_results = 0;
     for (int32_t c = 0; c < p->ncat; c++) {
-        rdx_pick_add_row(p, p->list, p->cats[c], 0, 0, c, 1);
+        rdx_pick_add_row(p, 0, 0, c, p->cats[c].name, 1, 0, 1);
     }
-    (void)p;
+}
+
+static void rdx_pick_show_main(RdxPicker *p) {
+    if (!p || !p->list) return;
+    rdx_pick_clear_list(p->list);
+    p->in_results = 0;
+    if (p->underscore_lbl[0]) rdx_pick_add_row(p, 3, 0, 0, p->underscore_lbl, 0, 0, 1);
+    if (p->rand_lbl[0]) rdx_pick_add_row(p, 4, 0, 0, p->rand_lbl, 0, 0, 1);
+    if (p->constants_hdr[0]) rdx_pick_add_row(p, 5, 0, 0, p->constants_hdr, 0, 0, 0);
+    for (int32_t c = 0; c < p->ncat; c++) {
+        rdx_pick_add_row(p, 0, 0, c, p->cats[c].name, 1, 0, 1);
+    }
 }
 
 static void rdx_pick_show_category(RdxPicker *p, int32_t cat) {
     if (!p || !p->list) return;
     rdx_pick_clear_list(p->list);
     p->in_results = 0;
-    char back[96];
-    size_t n = 3u;
-    const char *prefix = "‹ ";
-    memcpy(back, prefix, 3u);
-    const char *name = (cat >= 0 && cat < p->ncat) ? p->cats[cat] : "";
-    size_t m = strlen(name);
-    if (n + m + 1u >= sizeof(back)) m = sizeof(back) - n - 1u;
-    memcpy(back + n, name, m);
-    back[n + m] = '\0';
-    rdx_pick_add_row(p, p->list, back, 1, 0, cat, 0);
-    char want_kind = (strcmp(p->action_prefix, "insert-fx-") == 0) ? 'F' : 'V';
+    const char *cat_name = (cat >= 0 && cat < p->ncat) ? p->cats[cat].name : "";
+    rdx_pick_add_row(p, 1, 0, cat, cat_name, 0, 1, 1);
+    char want_kind = p->is_fx ? 'F' : 'V';
+    int32_t count = 0;
     for (int32_t i = 0; i < p->n; i++) {
-        if (p->items[i].kind == want_kind && p->items[i].idx >= 0) {
-            // find item's category by comparing cat string with p->cats[cat]
-            if (strcmp(p->items[i].cat, p->cats[cat]) == 0) {
-                rdx_pick_add_row(p, p->list, p->items[i].label, 2, p->items[i].idx, cat, 0);
+        if (p->items[i].kind != want_kind) continue;
+        if (strcmp(p->items[i].cat, cat_name) == 0) {
+            rdx_pick_add_row(p, 2, i, cat, p->items[i].label, 0, 0, 1);
+            count++;
+        }
+    }
+    if (p->is_fx) {
+        for (int32_t i = 0; i < p->n; i++) {
+            if (p->items[i].kind != 'U') continue;
+            if (strcmp(p->items[i].cat, cat_name) == 0) {
+                rdx_pick_add_row(p, 2, i, cat, p->items[i].label, 0, 0, 1);
+                count++;
             }
         }
     }
-    (void)p;
+    if (count == 0 && cat >= 0 && cat < p->ncat && p->cats[cat].defined) {
+        rdx_pick_add_row(p, 6, 0, cat, p->no_funcs[0] ? p->no_funcs : "No functions defined", 0, 0, 0);
+    }
 }
 
-static void on_rdx_pick_search(void *search, void *data) {
-    (void)search;
-    RdxPicker *p = (RdxPicker *)data;
-    if (!p) return;
-    const char *q = gtk_editable_get_text(search);
+static void rdx_pick_apply_search(RdxPicker *p) {
+    if (!p || !p->list || !p->search) return;
+    const char *q = gtk_editable_get_text(p->search);
     if (!q || !*q) {
         rdx_pick_show_categories(p);
         return;
     }
     rdx_pick_clear_list(p->list);
     p->in_results = 1;
-    char want_kind = (strcmp(p->action_prefix, "insert-fx-") == 0) ? 'F' : 'V';
     for (int32_t i = 0; i < p->n; i++) {
-        if (p->items[i].kind != want_kind) continue;
-        if (rdx_contains_ci(p->items[i].label, q)) {
-            rdx_pick_add_row(p, p->list, p->items[i].label, 2, p->items[i].idx, 0, 0);
+        if (p->items[i].kind != 'F') continue;
+        if (rdx_contains_ci(p->items[i].search, q)) {
+            rdx_pick_add_row(p, 2, i, 0, p->items[i].search, 0, 0, 1);
         }
     }
-    (void)p;
+}
+
+static void rdx_pick_rebuild_user_rows(RdxPicker *p) {
+    if (!p || !p->user_list) return;
+    rdx_pick_clear_list(p->user_list);
+    for (int32_t i = 0; i < p->nuser; i++) {
+        void *row = gtk_list_box_row_new();
+        void *box = gtk_box_new(0, 8);
+        gtk_widget_set_margin_start(box, 14);
+        gtk_widget_set_margin_end(box, 14);
+        gtk_widget_set_margin_top(box, 10);
+        gtk_widget_set_margin_bottom(box, 10);
+        void *lbl = gtk_label_new(p->user_labels[i]);
+        gtk_label_set_xalign(lbl, 0.0f);
+        gtk_widget_set_hexpand(lbl, 1);
+        gtk_box_append(box, lbl);
+        void *del = gtk_button_new_from_icon_name("user-trash-symbolic");
+        gtk_widget_add_css_class(del, "flat");
+        gtk_widget_set_tooltip_text(del, p->delete_tip[0] ? p->delete_tip : "Delete");
+        gtk_widget_set_visible(del, 1);
+        g_object_set_data(del, "rdx-user-idx", (void *)(uintptr_t)(i + 1));
+        g_signal_connect_data(del, "clicked", (BloodGCallback)on_rdx_user_delete, p, NULL, 0);
+        gtk_box_append(box, del);
+        gtk_list_box_row_set_child(row, box);
+        gtk_list_box_row_set_activatable(row, 1);
+        gtk_widget_set_visible(row, 1);
+        gtk_list_box_append(p->user_list, row);
+    }
+    if (p->user_box) gtk_widget_set_visible(p->user_box, p->nuser > 0 ? 1 : 0);
+}
+
+static void rdx_pick_parse(RdxPicker *p, const char *data, int is_fx) {
+    if (!p) return;
+    p->is_fx = is_fx;
+    p->n = 0;
+    p->ncat = 0;
+    p->nuser = 0;
+    p->placeholder[0] = '\0';
+    p->no_funcs[0] = '\0';
+    p->args_tip[0] = '\0';
+    p->insert_tip[0] = '\0';
+    p->constants_hdr[0] = '\0';
+    p->delete_tip[0] = '\0';
+    p->assign_ph[0] = '\0';
+    p->underscore_lbl[0] = '\0';
+    p->rand_lbl[0] = '\0';
+    if (!data) return;
+    size_t total = strlen(data);
+    size_t start = 0u;
+    while (start <= total) {
+        size_t end = start;
+        while (end < total && data[end] != '\n') end++;
+        if (end > start) {
+            const char *line = data + start;
+            size_t len = end - start;
+            char tag[4];
+            rdx_copy_field(line, len, 0, tag, sizeof tag);
+            if (strcmp(tag, "P") == 0) rdx_copy_field(line, len, 1, p->placeholder, sizeof p->placeholder);
+            else if (strcmp(tag, "E") == 0) rdx_copy_field(line, len, 1, p->no_funcs, sizeof p->no_funcs);
+            else if (strcmp(tag, "T") == 0) rdx_copy_field(line, len, 1, p->args_tip, sizeof p->args_tip);
+            else if (strcmp(tag, "I") == 0) rdx_copy_field(line, len, 1, p->insert_tip, sizeof p->insert_tip);
+            else if (strcmp(tag, "H") == 0) rdx_copy_field(line, len, 1, p->constants_hdr, sizeof p->constants_hdr);
+            else if (strcmp(tag, "D") == 0) rdx_copy_field(line, len, 1, p->delete_tip, sizeof p->delete_tip);
+            else if (strcmp(tag, "N") == 0) rdx_copy_field(line, len, 1, p->assign_ph, sizeof p->assign_ph);
+            else if (strcmp(tag, "A") == 0) rdx_copy_field(line, len, 1, p->underscore_lbl, sizeof p->underscore_lbl);
+            else if (strcmp(tag, "R") == 0) rdx_copy_field(line, len, 1, p->rand_lbl, sizeof p->rand_lbl);
+            else if (strcmp(tag, "FC") == 0 || strcmp(tag, "VC") == 0) {
+                if (p->ncat < 32) {
+                    RdxPickCat *c = &p->cats[p->ncat++];
+                    rdx_copy_field(line, len, 1, c->name, sizeof c->name);
+                    c->defined = strcmp(tag, "FC") == 0 ? rdx_to_int_field(line, len, 2) : 0;
+                }
+            } else if (strcmp(tag, "F") == 0) {
+                if (p->n < 256) {
+                    RdxPickItem *it = &p->items[p->n++];
+                    it->kind = 'F';
+                    rdx_copy_field(line, len, 1, it->cat, sizeof it->cat);
+                    rdx_copy_field(line, len, 2, it->search, sizeof it->search);
+                    rdx_copy_field(line, len, 3, it->label, sizeof it->label);
+                    rdx_copy_field(line, len, 4, it->token, sizeof it->token);
+                }
+            } else if (strcmp(tag, "U") == 0) {
+                if (p->n < 256) {
+                    RdxPickItem *it = &p->items[p->n++];
+                    it->kind = 'U';
+                    rdx_copy_field(line, len, 1, it->cat, sizeof it->cat);
+                    it->search[0] = '\0';
+                    rdx_copy_field(line, len, 2, it->label, sizeof it->label);
+                    rdx_copy_field(line, len, 3, it->token, sizeof it->token);
+                }
+            } else if (strcmp(tag, "V") == 0) {
+                if (p->n < 256) {
+                    RdxPickItem *it = &p->items[p->n++];
+                    it->kind = 'V';
+                    rdx_copy_field(line, len, 1, it->cat, sizeof it->cat);
+                    it->search[0] = '\0';
+                    rdx_copy_field(line, len, 2, it->label, sizeof it->label);
+                    rdx_copy_field(line, len, 3, it->token, sizeof it->token);
+                }
+            } else if (strcmp(tag, "UV") == 0) {
+                if (p->nuser < 64) {
+                    rdx_copy_field(line, len, 1, p->user_names[p->nuser], sizeof p->user_names[0]);
+                    rdx_copy_field(line, len, 2, p->user_labels[p->nuser], sizeof p->user_labels[0]);
+                    p->nuser++;
+                }
+            }
+        }
+        if (end >= total) break;
+        start = end + 1u;
+    }
+}
+
+static void rdx_pick_refresh_view(RdxPicker *p) {
+    if (!p) return;
+    if (p->is_fx) {
+        if (p->search && gtk_editable_get_text(p->search) && *gtk_editable_get_text(p->search)) {
+            rdx_pick_apply_search(p);
+        } else {
+            rdx_pick_show_categories(p);
+        }
+    } else {
+        rdx_pick_show_main(p);
+        rdx_pick_rebuild_user_rows(p);
+    }
+}
+
+static void on_rdx_pick_search(void *search, void *data) {
+    (void)search;
+    RdxPicker *p = (RdxPicker *)data;
+    if (!p) return;
+    rdx_pick_apply_search(p);
 }
 
 static void on_rdx_pick_row(void *box, void *row, void *data) {
@@ -849,31 +1282,136 @@ static void on_rdx_pick_row(void *box, void *row, void *data) {
     if (ri->kind == 0) {
         rdx_pick_show_category(p, ri->cat);
     } else if (ri->kind == 1) {
-        rdx_pick_show_categories(p);
+        if (p->is_fx) rdx_pick_show_categories(p);
+        else rdx_pick_show_main(p);
     } else if (ri->kind == 2) {
-        char action[64];
-        size_t n = strlen(p->action_prefix);
-        if (n > 48u) n = 48u;
-        memcpy(action, p->action_prefix, n);
-        int32_t idx = ri->idx;
-        char digits[16];
-        int dlen = 0;
-        if (idx == 0) {
-            digits[dlen++] = '0';
-        } else {
-            char tmp[16];
-            int t = 0;
-            while (idx > 0 && t < 15) {
-                tmp[t++] = (char)('0' + (idx % 10));
-                idx /= 10;
-            }
-            while (t > 0) digits[dlen++] = tmp[--t];
+        if (ri->idx >= 0 && ri->idx < p->n) {
+            char tmp[96];
+            strncpy(tmp, p->items[ri->idx].token, sizeof tmp - 1u);
+            tmp[sizeof tmp - 1u] = '\0';
+            rdx_pick_finish_insert(p, tmp);
+        } else if (p->popover) {
+            gtk_popover_popdown(p->popover);
         }
-        memcpy(action + n, digits, (size_t)dlen);
-        action[n + (size_t)dlen] = '\0';
-        if (p->app) g_action_group_activate_action(p->app, action, NULL);
-        if (p->popover) gtk_popover_popdown(p->popover);
+    } else if (ri->kind == 3) {
+        rdx_pick_finish_insert(p, "_");
+    } else if (ri->kind == 4) {
+        rdx_pick_finish_insert(p, "rand");
     }
+}
+
+static void on_rdx_user_row(void *box, void *row, void *data) {
+    (void)box;
+    RdxPicker *p = (RdxPicker *)data;
+    if (!p) return;
+    int idx = gtk_list_box_row_get_index(row);
+    if (idx >= 0 && idx < p->nuser) {
+        char tmp[64];
+        strncpy(tmp, p->user_names[idx], sizeof tmp - 1u);
+        tmp[sizeof tmp - 1u] = '\0';
+        rdx_pick_finish_insert(p, tmp);
+    }
+}
+
+static void on_rdx_user_delete(void *button, void *data) {
+    RdxPicker *p = (RdxPicker *)data;
+    if (!p) return;
+    int idx = (int)(uintptr_t)g_object_get_data(button, "rdx-user-idx");
+    if (idx < 1 || idx > p->nuser) return;
+    const char *name = p->user_names[idx - 1];
+    size_t n = strlen(name);
+    if (n >= sizeof g_rdx_pick_pending) n = sizeof g_rdx_pick_pending - 1u;
+    memcpy(g_rdx_pick_pending, name, n);
+    g_rdx_pick_pending[n] = '\0';
+    g_rdx_pick_pending_set = 1;
+    if (p->app) g_action_group_activate_action(p->app, "picker-delete-var", NULL);
+}
+
+static void on_rdx_arg_minus(void *btn, void *data) {
+    (void)btn;
+    RdxPicker *p = (RdxPicker *)data;
+    if (!p) return;
+    if (p->arg_count > 1) p->arg_count--;
+    if (p->arg_label) {
+        char buf[16];
+        snprintf(buf, sizeof buf, "%d", p->arg_count);
+        gtk_label_set_text(p->arg_label, buf);
+    }
+}
+
+static void on_rdx_arg_plus(void *btn, void *data) {
+    (void)btn;
+    RdxPicker *p = (RdxPicker *)data;
+    if (!p) return;
+    if (p->arg_count < 12) p->arg_count++;
+    if (p->arg_label) {
+        char buf[16];
+        snprintf(buf, sizeof buf, "%d", p->arg_count);
+        gtk_label_set_text(p->arg_label, buf);
+    }
+}
+
+static void rdx_param_name(int i, char *out, size_t cap) {
+    static const char *names[12] = {
+        "x", "y", "z", "a", "b", "d", "u", "v", "w", "s", "t", "n"
+    };
+    if (i >= 0 && i < 12) {
+        snprintf(out, cap, "%s", names[i]);
+    } else {
+        snprintf(out, cap, "p%d", i + 1);
+    }
+}
+
+static void on_rdx_builder_add(void *btn, void *data) {
+    (void)btn;
+    RdxPicker *p = (RdxPicker *)data;
+    if (!p || !p->entry_name) return;
+    const char *raw = gtk_editable_get_text(p->entry_name);
+    if (!raw) return;
+    char name[48];
+    size_t n = 0u;
+    for (const char *s = raw; *s && n + 1u < sizeof name; s++) {
+        char c = *s;
+        if (c == ' ' || c == '\t') continue;
+        if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+        name[n++] = c;
+    }
+    name[n] = '\0';
+    if (n == 0u) return;
+    for (size_t i = 0; i < n; i++) {
+        if (!((name[i] >= 'a' && name[i] <= 'z') || name[i] == '_')) return;
+    }
+    int count = p->arg_count < 1 ? 1 : p->arg_count;
+    if (count > 12) count = 12;
+    char tpl[512];
+    size_t used = 0u;
+    used += (size_t)snprintf(tpl + used, sizeof tpl - used, "%s(", name);
+    for (int i = 0; i < count && used + 32u < sizeof tpl; i++) {
+        char pn[16];
+        rdx_param_name(i, pn, sizeof pn);
+        used += (size_t)snprintf(tpl + used, sizeof tpl - used, "%s%s", i > 0 ? "; " : "", pn);
+    }
+    if (used + 8u < sizeof tpl) snprintf(tpl + used, sizeof tpl - used, ") = ");
+    rdx_pick_finish_insert(p, tpl);
+}
+
+static void on_rdx_assign_clicked(void *btn, void *data) {
+    (void)btn;
+    RdxPicker *p = (RdxPicker *)data;
+    if (!p || !p->entry_assign) return;
+    const char *raw = gtk_editable_get_text(p->entry_assign);
+    if (!raw) return;
+    char name[64];
+    size_t n = 0u;
+    while (*raw == ' ' || *raw == '\t') raw++;
+    while (*raw && *raw != ' ' && *raw != '\t' && *raw != '\n' && n + 2u < sizeof name) {
+        name[n++] = *raw++;
+    }
+    name[n] = '\0';
+    if (n == 0u) return;
+    char tpl[96];
+    snprintf(tpl, sizeof tpl, "%s=", name);
+    rdx_pick_finish_insert(p, tpl);
 }
 
 static void on_rdx_pick_destroy(void *button, void *data) {
@@ -890,9 +1428,7 @@ static void on_rdx_pick_clicked(void *button, void *data) {
     (void)button;
     RdxPicker *p = (RdxPicker *)data;
     if (!p || !p->popover) return;
-    rdx_pick_show_categories(p);
-    const char *q = gtk_editable_get_text(p->search);
-    if (q && *q) on_rdx_pick_search(p->search, p);
+    rdx_pick_refresh_view(p);
     gtk_popover_popup(p->popover);
 }
 
@@ -906,45 +1442,15 @@ static void rdx_attach_picker(void *button, const char *data, int is_fx) {
     if (g_object_get_data(button, "rdx-picker")) return;
     RdxPicker *p = (RdxPicker *)calloc(1u, sizeof(RdxPicker));
     if (!p) return;
-    strcpy(p->action_prefix, is_fx ? "insert-fx-" : "insert-var-");
-    char buf[16384];
-    char *L[256];
-    rdx_split_lines(data, L, 256, buf, sizeof(buf));
-    for (int i = 0; i < 256 && L[i][0] != '\0'; i++) {
-        if (L[i][0] == 'P' && L[i][1] == '\t') {
-            strncpy(p->placeholder, L[i] + 2, sizeof(p->placeholder) - 1u);
-            continue;
-        }
-        if ((L[i][0] == 'F' || L[i][0] == 'V') && L[i][1] == '\t' && p->n < 160) {
-            char *cat = L[i] + 2;
-            char *t1 = strchr(cat, '\t');
-            if (!t1) continue;
-            *t1 = '\0';
-            char *label = t1 + 1;
-            char *t2 = strchr(label, '\t');
-            if (!t2) continue;
-            *t2 = '\0';
-            int idx = 0;
-            for (const char *d = t2 + 1; *d >= '0' && *d <= '9'; d++) idx = idx * 10 + (*d - '0');
-            int cat_idx = -1;
-            for (int c = 0; c < p->ncat; c++) {
-                if (strcmp(p->cats[c], cat) == 0) { cat_idx = c; break; }
-            }
-            if (cat_idx < 0 && p->ncat < 32) {
-                cat_idx = p->ncat++;
-                strncpy(p->cats[cat_idx], cat, sizeof(p->cats[cat_idx]) - 1u);
-            }
-            RdxPickItem *it = &p->items[p->n++];
-            strncpy(it->cat, cat, sizeof(it->cat) - 1u);
-            strncpy(it->label, label, sizeof(it->label) - 1u);
-            it->idx = idx;
-            it->kind = L[i][0];
-        }
-    }
+    p->arg_count = 1;
+    p->app = g_rdx_app;
+    strncpy(p->raw_data, data, sizeof(p->raw_data) - 1u);
+    p->raw_data[sizeof(p->raw_data) - 1u] = '\0';
+    rdx_pick_parse(p, p->raw_data, is_fx);
     void *popover = gtk_popover_new();
     gtk_widget_set_parent(popover, button);
     void *box = gtk_box_new(1, 6);
-    gtk_widget_set_size_request(box, 260, 360);
+    gtk_widget_set_size_request(box, is_fx ? 260 : 240, 360);
     gtk_widget_set_margin_start(box, 8);
     gtk_widget_set_margin_end(box, 8);
     gtk_widget_set_margin_top(box, 8);
@@ -954,33 +1460,589 @@ static void rdx_attach_picker(void *button, const char *data, int is_fx) {
     gtk_list_box_set_activate_on_single_click(list, 1);
     void *sw = gtk_scrolled_window_new();
     gtk_widget_set_hexpand(sw, 1);
-    gtk_widget_set_size_request(sw, -1, 300);
+    gtk_widget_set_vexpand(sw, 1);
+    gtk_widget_set_size_request(sw, -1, 280);
     gtk_scrolled_window_set_policy(sw, 2, 1);
     gtk_scrolled_window_set_child(sw, list);
-    void *search = gtk_search_entry_new();
-    gtk_search_entry_set_placeholder_text(search, p->placeholder[0] ? p->placeholder : "Search");
     gtk_box_append(box, sw);
-    gtk_box_append(box, search);
-    gtk_popover_set_child(popover, box);
-    p->stack = NULL;
     p->list = list;
-    p->search = search;
     p->popover = popover;
-    p->app = g_rdx_app;
+    if (is_fx) {
+        void *search = gtk_search_entry_new();
+        gtk_search_entry_set_placeholder_text(search, p->placeholder[0] ? p->placeholder : "Function name");
+        gtk_box_append(box, search);
+        p->search = search;
+        void *builder = gtk_box_new(0, 6);
+        gtk_widget_set_halign(builder, 3);
+        void *name_entry = gtk_entry_new();
+        gtk_entry_set_placeholder_text(name_entry, "name");
+        gtk_editable_set_text(name_entry, "f");
+        gtk_widget_set_size_request(name_entry, 72, -1);
+        gtk_widget_set_tooltip_text(name_entry, p->placeholder[0] ? p->placeholder : "Function name");
+        gtk_widget_set_visible(name_entry, 1);
+        gtk_box_append(builder, name_entry);
+        p->entry_name = name_entry;
+        void *arg_label = gtk_label_new("1");
+        gtk_widget_set_margin_start(arg_label, 8);
+        gtk_widget_set_margin_end(arg_label, 8);
+        gtk_box_append(builder, arg_label);
+        p->arg_label = arg_label;
+        void *pager = gtk_box_new(0, 0);
+        gtk_widget_add_css_class(pager, "linked");
+        void *minus = gtk_button_new_with_label("−");
+        gtk_widget_add_css_class(minus, "flat");
+        gtk_widget_set_tooltip_text(minus, p->args_tip[0] ? p->args_tip : "Number of arguments");
+        g_signal_connect_data(minus, "clicked", (BloodGCallback)on_rdx_arg_minus, p, NULL, 0);
+        gtk_widget_set_visible(minus, 1);
+        gtk_box_append(pager, minus);
+        void *plus = gtk_button_new_with_label("+");
+        gtk_widget_add_css_class(plus, "flat");
+        gtk_widget_set_tooltip_text(plus, p->args_tip[0] ? p->args_tip : "Number of arguments");
+        g_signal_connect_data(plus, "clicked", (BloodGCallback)on_rdx_arg_plus, p, NULL, 0);
+        gtk_widget_set_visible(plus, 1);
+        gtk_box_append(pager, plus);
+        gtk_box_append(builder, pager);
+        void *add = gtk_button_new_from_icon_name("list-add-symbolic");
+        gtk_widget_add_css_class(add, "flat");
+        gtk_widget_set_tooltip_text(add, p->insert_tip[0] ? p->insert_tip : "Insert function definition template");
+        g_signal_connect_data(add, "clicked", (BloodGCallback)on_rdx_builder_add, p, NULL, 0);
+        gtk_widget_set_visible(add, 1);
+        gtk_box_append(builder, add);
+        gtk_box_append(box, builder);
+    } else {
+        void *user_box = gtk_box_new(1, 0);
+        void *user_list = gtk_list_box_new();
+        gtk_widget_add_css_class(user_list, "fx-menu");
+        gtk_list_box_set_activate_on_single_click(user_list, 1);
+        gtk_box_append(user_box, user_list);
+        gtk_box_append(box, user_box);
+        p->user_box = user_box;
+        p->user_list = user_list;
+        void *assign_row = gtk_box_new(0, 6);
+        void *assign_entry = gtk_entry_new();
+        gtk_entry_set_placeholder_text(assign_entry, p->assign_ph[0] ? p->assign_ph : "Variable name");
+        gtk_widget_set_hexpand(assign_entry, 1);
+        gtk_widget_set_visible(assign_entry, 1);
+        gtk_box_append(assign_row, assign_entry);
+        p->entry_assign = assign_entry;
+        void *assign_btn = gtk_button_new_from_icon_name("go-down-symbolic");
+        gtk_widget_add_css_class(assign_btn, "flat");
+        gtk_widget_set_tooltip_text(assign_btn, p->assign_ph[0] ? p->assign_ph : "Variable name");
+        g_signal_connect_data(assign_btn, "clicked", (BloodGCallback)on_rdx_assign_clicked, p, NULL, 0);
+        gtk_widget_set_visible(assign_btn, 1);
+        gtk_box_append(assign_row, assign_btn);
+        gtk_box_append(box, assign_row);
+    }
+    gtk_popover_set_child(popover, box);
     g_signal_connect_data(button, "clicked", (BloodGCallback)on_rdx_pick_clicked, p, NULL, 0);
     g_signal_connect_data(button, "destroy", (BloodGCallback)on_rdx_pick_destroy, p, NULL, 0);
     g_signal_connect_data(list, "row-activated", (BloodGCallback)on_rdx_pick_row, NULL, NULL, 0);
-    g_signal_connect_data(search, "search-changed", (BloodGCallback)on_rdx_pick_search, p, NULL, 0);
-    rdx_pick_show_categories(p);
+    if (is_fx) {
+        g_signal_connect_data(p->search, "search-changed", (BloodGCallback)on_rdx_pick_search, p, NULL, 0);
+    } else {
+        g_signal_connect_data(p->user_list, "row-activated", (BloodGCallback)on_rdx_user_row, p, NULL, 0);
+    }
+    rdx_pick_refresh_view(p);
     g_object_set_data_full(button, "rdx-picker", p, rdx_free_picker);
 }
 
 static void rdx_apply_pickers(void *root, const char *fx_data, const char *vars_data) {
     if (!root) return;
     void *fx_btn = rdx_find_class(root, "radix-fx-btn");
-    if (fx_btn && fx_data && fx_data[0]) rdx_attach_picker(fx_btn, fx_data, 1);
+    if (fx_btn && fx_data && fx_data[0]) {
+        RdxPicker *p = (RdxPicker *)g_object_get_data(fx_btn, "rdx-picker");
+        if (!p) {
+            rdx_attach_picker(fx_btn, fx_data, 1);
+        } else if (strcmp(p->raw_data, fx_data) != 0) {
+            strncpy(p->raw_data, fx_data, sizeof(p->raw_data) - 1u);
+            p->raw_data[sizeof(p->raw_data) - 1u] = '\0';
+            rdx_pick_parse(p, p->raw_data, 1);
+            if (p->popover && gtk_widget_get_visible(p->popover)) rdx_pick_refresh_view(p);
+        }
+    }
     void *vars_btn = rdx_find_class(root, "radix-vars-btn");
-    if (vars_btn && vars_data && vars_data[0]) rdx_attach_picker(vars_btn, vars_data, 0);
+    if (vars_btn && vars_data && vars_data[0]) {
+        RdxPicker *p = (RdxPicker *)g_object_get_data(vars_btn, "rdx-picker");
+        if (!p) {
+            rdx_attach_picker(vars_btn, vars_data, 0);
+        } else if (strcmp(p->raw_data, vars_data) != 0) {
+            strncpy(p->raw_data, vars_data, sizeof(p->raw_data) - 1u);
+            p->raw_data[sizeof(p->raw_data) - 1u] = '\0';
+            rdx_pick_parse(p, p->raw_data, 0);
+            if (p->popover && gtk_widget_get_visible(p->popover)) rdx_pick_refresh_view(p);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Currency-code entry auto-completion (popover above entry, Tab accepts the
+// first match, Escape dismisses) and keyboard-entry remaps (×/÷, Ctrl+R/I/P/T,
+// subscript/superscript digits, floor/ceiling pairs, '=' evaluate).
+// ---------------------------------------------------------------------------
+typedef struct {
+    int x;
+    int y;
+    int width;
+    int height;
+} GdkRectR;
+
+extern void gtk_popover_set_autohide(void *popover, int autohide);
+extern void gtk_popover_set_pointing_to(void *popover, const GdkRectR *rect);
+extern void gtk_popover_set_position(void *popover, int position);
+extern void gtk_scrolled_window_set_max_content_height(void *sw, int height);
+extern void gtk_scrolled_window_set_propagate_natural_height(void *sw, int propagate);
+
+typedef struct {
+    char code[8];
+    char name[96];
+    char symbol[24];
+    int32_t fav;
+} RdxCurrEntry;
+
+static RdxCurrEntry g_rdx_comp_currs[256];
+static int32_t g_rdx_comp_ncurrs = 0;
+static int32_t g_rdx_comp_show = 0;
+static int32_t g_rdx_comp_display = 0;
+static char g_rdx_comp_raw[32768] = "";
+static void *g_rdx_comp_popover = NULL;
+static void *g_rdx_comp_list = NULL;
+static void *g_rdx_comp_entry = NULL;
+static int32_t g_rdx_comp_visible = 0;
+static int32_t g_rdx_comp_syncing = 0;
+static char g_rdx_comp_first[8] = "";
+static int32_t g_rdx_last_star = 0;
+
+static void rdx_lower_copy(const char *src, char *dst, size_t cap) {
+    if (cap == 0u) return;
+    size_t n = 0u;
+    if (src) {
+        while (src[n] && n + 1u < cap) {
+            char c = src[n];
+            if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+            dst[n] = c;
+            n++;
+        }
+    }
+    dst[n] = '\0';
+}
+
+static int rdx_prefix_ci(const char *s, const char *tok_l) {
+    if (!s || !tok_l) return 0;
+    while (*tok_l) {
+        char a = *s;
+        if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+        char b = *tok_l;
+        if (b >= 'A' && b <= 'Z') b = (char)(b + 32);
+        if (!a || a != b) return 0;
+        s++;
+        tok_l++;
+    }
+    return 1;
+}
+
+static int rdx_comp_cmp(const void *pa, const void *pb) {
+    const RdxCurrEntry *a = (const RdxCurrEntry *)pa;
+    const RdxCurrEntry *b = (const RdxCurrEntry *)pb;
+    char al[128], bl[128];
+    rdx_lower_copy(a->name, al, sizeof al);
+    rdx_lower_copy(b->name, bl, sizeof bl);
+    int c = strcmp(al, bl);
+    if (c != 0) return c;
+    return strcmp(a->code, b->code);
+}
+
+static void rdx_comp_popdown(void) {
+    if (g_rdx_comp_popover) {
+        gtk_popover_popdown(g_rdx_comp_popover);
+    }
+    g_rdx_comp_visible = 0;
+}
+
+static void rdx_comp_replace(const char *code) {
+    if (!g_rdx_comp_entry || !code || !*code) return;
+    const char *text = gtk_editable_get_text(g_rdx_comp_entry);
+    if (!text) text = "";
+    size_t len = strlen(text);
+    size_t n = 0u;
+    while (n < len) {
+        char c = text[len - 1u - n];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) n++;
+        else break;
+    }
+    if (n == 0u) {
+        int pos = gtk_editable_get_position(g_rdx_comp_entry);
+        gtk_editable_insert_text(g_rdx_comp_entry, code, -1, &pos);
+    } else {
+        size_t start_byte = len - n;
+        int start_chars = 0;
+        for (size_t i = 0; i < start_byte; i++) {
+            if (((unsigned char)text[i] & 0xC0u) != 0x80u) start_chars++;
+        }
+        g_rdx_comp_syncing = 1;
+        gtk_editable_delete_text(g_rdx_comp_entry, start_chars, start_chars + (int)n);
+        int pos = start_chars;
+        gtk_editable_insert_text(g_rdx_comp_entry, code, -1, &pos);
+        gtk_editable_select_region(g_rdx_comp_entry, pos, pos);
+        g_rdx_comp_syncing = 0;
+    }
+    rdx_comp_popdown();
+    gtk_widget_grab_focus(g_rdx_comp_entry);
+}
+
+static void on_comp_list_row(void *box, void *row, void *data) {
+    (void)box;
+    (void)data;
+    const char *code = (const char *)g_object_get_data(row, "rdx-comp-code");
+    if (code) rdx_comp_replace(code);
+}
+
+static void rdx_comp_ensure_popover(void) {
+    if (g_rdx_comp_popover || !g_rdx_comp_entry) return;
+    void *popover = gtk_popover_new();
+    gtk_widget_set_parent(popover, g_rdx_comp_entry);
+    gtk_popover_set_autohide(popover, 0);
+    void *list = gtk_list_box_new();
+    gtk_widget_add_css_class(list, "boxed-list");
+    gtk_list_box_set_activate_on_single_click(list, 1);
+    g_signal_connect_data(list, "row-activated", (BloodGCallback)on_comp_list_row, NULL, NULL, 0);
+    void *sw = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(sw, 2, 2);
+    gtk_scrolled_window_set_max_content_height(sw, 220);
+    gtk_scrolled_window_set_propagate_natural_height(sw, 1);
+    gtk_scrolled_window_set_child(sw, list);
+    gtk_popover_set_child(popover, sw);
+    g_rdx_comp_popover = popover;
+    g_rdx_comp_list = list;
+}
+
+static void rdx_comp_update(void) {
+    if (g_rdx_comp_syncing || !g_rdx_comp_entry) return;
+    const char *text = gtk_editable_get_text(g_rdx_comp_entry);
+    if (!text) text = "";
+    size_t len = strlen(text);
+    size_t n = 0u;
+    while (n < len) {
+        char c = text[len - 1u - n];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) n++;
+        else break;
+    }
+    if (n == 0u) {
+        rdx_comp_popdown();
+        return;
+    }
+    char tok[64];
+    size_t tn = n < sizeof tok - 1u ? n : sizeof tok - 1u;
+    for (size_t i = 0; i < tn; i++) {
+        char c = text[len - n + i];
+        if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+        tok[i] = c;
+    }
+    tok[tn] = '\0';
+    const RdxCurrEntry *matches[256];
+    int32_t nmatch = 0;
+    for (int32_t i = 0; i < g_rdx_comp_ncurrs && nmatch < 256; i++) {
+        RdxCurrEntry *c = &g_rdx_comp_currs[i];
+        if (g_rdx_comp_show == 1 && !c->fav) continue;
+        if (rdx_prefix_ci(c->code, tok) || rdx_prefix_ci(c->name, tok)) {
+            matches[nmatch++] = c;
+        }
+    }
+    if (nmatch == 0) {
+        rdx_comp_popdown();
+        return;
+    }
+    rdx_comp_ensure_popover();
+    if (!g_rdx_comp_list) return;
+    void *child = gtk_widget_get_first_child(g_rdx_comp_list);
+    while (child) {
+        void *next = gtk_widget_get_next_sibling(child);
+        gtk_list_box_remove(g_rdx_comp_list, child);
+        child = next;
+    }
+    g_rdx_comp_first[0] = '\0';
+    for (int32_t i = 0; i < nmatch; i++) {
+        const RdxCurrEntry *c = matches[i];
+        if (i == 0) {
+            strncpy(g_rdx_comp_first, c->code, sizeof g_rdx_comp_first - 1u);
+            g_rdx_comp_first[sizeof g_rdx_comp_first - 1u] = '\0';
+        }
+        void *hbox = gtk_box_new(0, 10);
+        gtk_widget_set_margin_top(hbox, 4);
+        gtk_widget_set_margin_bottom(hbox, 4);
+        gtk_widget_set_margin_start(hbox, 10);
+        gtk_widget_set_margin_end(hbox, 10);
+        void *code_lbl = gtk_label_new(c->code);
+        gtk_widget_add_css_class(code_lbl, "result");
+        gtk_box_append(hbox, code_lbl);
+        char detail[192];
+        if (g_rdx_comp_display == 1) {
+            snprintf(detail, sizeof detail, "%s", c->symbol);
+        } else {
+            snprintf(detail, sizeof detail, "%s - %s", c->name, c->symbol);
+        }
+        void *detail_lbl = gtk_label_new(detail);
+        gtk_label_set_xalign(detail_lbl, 0.0f);
+        gtk_widget_set_hexpand(detail_lbl, 1);
+        gtk_widget_add_css_class(detail_lbl, "dim-label");
+        gtk_box_append(hbox, detail_lbl);
+        void *row = gtk_list_box_row_new();
+        gtk_list_box_row_set_child(row, hbox);
+        gtk_list_box_row_set_activatable(row, 1);
+        g_object_set_data_full(row, "rdx-comp-code", g_strdup(c->code), g_free);
+        gtk_widget_set_visible(row, 1);
+        gtk_list_box_append(g_rdx_comp_list, row);
+    }
+    GdkRectR rect;
+    rect.width = 1;
+    rect.height = 1;
+    rect.x = gtk_widget_get_width(g_rdx_comp_entry) - 18;
+    if (rect.x < 0) rect.x = 0;
+    rect.y = gtk_widget_get_height(g_rdx_comp_entry) - 6;
+    if (rect.y < 0) rect.y = 0;
+    gtk_popover_set_pointing_to(g_rdx_comp_popover, &rect);
+    gtk_popover_set_position(g_rdx_comp_popover, 2); // GTK_POS_TOP
+    gtk_popover_popup(g_rdx_comp_popover);
+    g_rdx_comp_visible = 1;
+}
+
+static void on_comp_changed(void *editable, void *data) {
+    (void)editable;
+    (void)data;
+    rdx_comp_update();
+}
+
+static void on_comp_destroy(void *widget, void *data) {
+    (void)data;
+    if (widget == g_rdx_comp_entry) {
+        g_rdx_comp_entry = NULL;
+        g_rdx_comp_popover = NULL;
+        g_rdx_comp_list = NULL;
+        g_rdx_comp_visible = 0;
+    }
+}
+
+static void rdx_entry_insert_here(const char *s) {
+    if (!g_rdx_comp_entry || !s) return;
+    int pos = gtk_editable_get_position(g_rdx_comp_entry);
+    gtk_editable_insert_text(g_rdx_comp_entry, s, -1, &pos);
+    gtk_editable_select_region(g_rdx_comp_entry, pos, pos);
+}
+
+extern int gtk_entry_grab_focus_without_selecting(void *entry);
+static int rdx_refocus_entry_cb(void *data) {
+    (void)data;
+    if (!gtk_is_initialized()) return 0;
+    void *main_btn = NULL;
+    void *mode_btn = NULL;
+    void *root = rdx_find_root(&main_btn, &mode_btn);
+    if (!root) return 0;
+    void *entry = rdx_find_class(root, "entry-text");
+    if (!entry) return 0;
+    gtk_entry_grab_focus_without_selecting(entry);
+    const char *t = gtk_editable_get_text(entry);
+    int n = 0;
+    if (t) {
+        for (const char *p = t; *p; p++) {
+            if (((unsigned char)*p & 0xC0u) != 0x80u) n++;
+        }
+    }
+    gtk_editable_set_position(entry, n);
+    rdx_comp_attach();
+    return 0;
+}
+
+static void rdx_refocus_entry_later(void) {
+    g_timeout_add(30u, rdx_refocus_entry_cb, NULL);
+}
+
+
+static int on_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
+                        unsigned int state, void *data) {
+    (void)ctrl;
+    (void)keycode;
+    (void)data;
+    if (!g_rdx_comp_entry) return 0;
+    unsigned int mods = state & (1u | 4u | 8u);
+    if (keyval == 0xffe1u || keyval == 0xffe2u || keyval == 0xffe3u || keyval == 0xffe4u ||
+        keyval == 0xffe5u || keyval == 0xffe6u || keyval == 0xffe7u || keyval == 0xffe8u ||
+        keyval == 0xffe9u || keyval == 0xffeau || keyval == 0xffebu || keyval == 0xffecu) {
+        return 0;
+    }
+    int was_star = g_rdx_last_star;
+    g_rdx_last_star = 0;
+    if (g_rdx_comp_visible && mods == 0u) {
+        if (keyval == 0xff09u) { // Tab accepts highlighted suggestion
+            if (g_rdx_comp_first[0]) rdx_comp_replace(g_rdx_comp_first);
+            else rdx_comp_popdown();
+            return 1;
+        }
+        if (keyval == 0xff1bu) { // Escape dismisses leaving typed text
+            rdx_comp_popdown();
+            return 1;
+        }
+    }
+    if (keyval == 0xff1bu && mods == 0u) { // Escape: dismiss completion, clear selection, else clear entry
+        int s = 0;
+        int e = 0;
+        if (gtk_editable_get_selection_bounds(g_rdx_comp_entry, &s, &e) && s != e) {
+            gtk_editable_select_region(g_rdx_comp_entry, e, e);
+            return 1;
+        }
+        if (g_rdx_app) g_action_group_activate_action(g_rdx_app, "calc-clear", NULL);
+        rdx_refocus_entry_later();
+        return 1;
+    }
+    unsigned int kv = keyval;
+    if (kv >= 'A' && kv <= 'Z') kv += 32u;
+    if (keyval == '*' || keyval == 0xffaau) {
+        if (mods == 0u || mods == 1u) {
+            if (was_star) {
+                const char *text = gtk_editable_get_text(g_rdx_comp_entry);
+                size_t len = text ? strlen(text) : 0u;
+                if (len >= 2u && (unsigned char)text[len - 2u] == 0xC3u &&
+                    (unsigned char)text[len - 1u] == 0x97u) {
+                    int chars = 0;
+                    for (size_t i = 0; i < len; i++) {
+                        if (((unsigned char)text[i] & 0xC0u) != 0x80u) chars++;
+                    }
+                    gtk_editable_delete_text(g_rdx_comp_entry, chars - 1, chars);
+                    rdx_entry_insert_here("^");
+                }
+            } else {
+                rdx_entry_insert_here("×");
+            }
+            g_rdx_last_star = 1;
+            return 1;
+        }
+    }
+    if ((keyval == '/' || keyval == 0xffafu) && mods == 0u) {
+        rdx_entry_insert_here("÷");
+        return 1;
+    }
+    if (mods == 4u) { // Ctrl combos
+        if (kv == 'r') { rdx_entry_insert_here("√"); return 1; }
+        if (kv == 'i') { rdx_entry_insert_here("⁻¹"); return 1; }
+        if (kv == 'p') { rdx_entry_insert_here("π"); return 1; }
+        if (kv == 't') { rdx_entry_insert_here("τ"); return 1; }
+        if (kv == 'e') { rdx_entry_insert_here("×10^"); return 1; }
+        if (keyval == '\'') { rdx_entry_insert_here("°"); return 1; }
+        if (keyval == '2') { rdx_entry_insert_here("²"); return 1; }
+        if (keyval == '-') { rdx_entry_insert_here("⁻"); return 1; }
+        if (keyval >= '0' && keyval <= '9') {
+            static const char *sup[10] = { "⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹" };
+            rdx_entry_insert_here(sup[keyval - '0']);
+            return 1;
+        }
+        if (keyval == '[') {
+            int pos = gtk_editable_get_position(g_rdx_comp_entry);
+            gtk_editable_insert_text(g_rdx_comp_entry, "⌈⌉", -1, &pos);
+            gtk_editable_set_position(g_rdx_comp_entry, pos - 1);
+            return 1;
+        }
+    }
+    if (mods == 8u) { // Alt combos
+        if (keyval >= '0' && keyval <= '9') {
+            static const char *sub[10] = { "₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉" };
+            rdx_entry_insert_here(sub[keyval - '0']);
+            return 1;
+        }
+        if (keyval == '[') {
+            int pos = gtk_editable_get_position(g_rdx_comp_entry);
+            gtk_editable_insert_text(g_rdx_comp_entry, "⌊⌋", -1, &pos);
+            gtk_editable_set_position(g_rdx_comp_entry, pos - 1);
+            return 1;
+        }
+    }
+    if ((keyval == 0xff0du || keyval == 0xff8du) && mods == 0u) {
+        if (g_rdx_app) g_action_group_activate_action(g_rdx_app, "calc-equals", NULL);
+        rdx_refocus_entry_later();
+        return 1;
+    }
+    if (keyval == '=' && mods == 0u) {
+        if (g_rdx_app) g_action_group_activate_action(g_rdx_app, "calc-equals", NULL);
+        rdx_refocus_entry_later();
+        return 1;
+    }
+    return 0;
+}
+
+static void rdx_comp_attach(void) {
+    if (!gtk_is_initialized()) return;
+    void *main_btn = NULL;
+    void *mode_btn = NULL;
+    void *root = rdx_find_root(&main_btn, &mode_btn);
+    void *entry = root ? rdx_find_class(root, "entry-text") : NULL;
+    if (!entry) {
+        g_rdx_comp_entry = NULL;
+        g_rdx_comp_popover = NULL;
+        g_rdx_comp_list = NULL;
+        g_rdx_comp_visible = 0;
+        return;
+    }
+    if (g_rdx_comp_entry == entry && g_object_get_data(entry, "rdx-entry-hooked")) {
+        return;
+    }
+    g_rdx_comp_entry = entry;
+    g_rdx_comp_popover = NULL;
+    g_rdx_comp_list = NULL;
+    g_rdx_comp_visible = 0;
+    g_rdx_last_star = 0;
+    g_object_set_data(entry, "rdx-entry-hooked", (void *)(uintptr_t)1u);
+    g_signal_connect_data(entry, "changed", (BloodGCallback)on_comp_changed, NULL, NULL, 0);
+    g_signal_connect_data(entry, "destroy", (BloodGCallback)on_comp_destroy, NULL, NULL, 0);
+    void *ctl = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(ctl, 1); // GTK_PHASE_CAPTURE
+    g_signal_connect_data(ctl, "key-pressed", (BloodGCallback)on_entry_key, NULL, NULL, 0);
+    gtk_widget_add_controller(entry, ctl);
+}
+
+void blood_radix_sync_completion(const char *data) {
+    if (!data) data = "";
+    if (strcmp(g_rdx_comp_raw, data) == 0) {
+        rdx_comp_attach();
+        return;
+    }
+    strncpy(g_rdx_comp_raw, data, sizeof(g_rdx_comp_raw) - 1u);
+    g_rdx_comp_raw[sizeof(g_rdx_comp_raw) - 1u] = '\0';
+    char favs[256][8];
+    int32_t nfavs = 0;
+    g_rdx_comp_ncurrs = 0;
+    g_rdx_comp_show = 0;
+    g_rdx_comp_display = 0;
+    size_t total = strlen(g_rdx_comp_raw);
+    size_t start = 0u;
+    while (start <= total) {
+        size_t end = start;
+        while (end < total && g_rdx_comp_raw[end] != '\n') end++;
+        if (end > start) {
+            const char *line = g_rdx_comp_raw + start;
+            size_t len = end - start;
+            char tag[4];
+            rdx_copy_field(line, len, 0, tag, sizeof tag);
+            if (strcmp(tag, "V") == 0) {
+                g_rdx_comp_show = rdx_to_int_field(line, len, 1);
+                g_rdx_comp_display = rdx_to_int_field(line, len, 2);
+            } else if (strcmp(tag, "F") == 0) {
+                if (nfavs < 256) rdx_copy_field(line, len, 1, favs[nfavs++], 8u);
+            } else if (strcmp(tag, "C") == 0) {
+                if (g_rdx_comp_ncurrs < 256) {
+                    RdxCurrEntry *c = &g_rdx_comp_currs[g_rdx_comp_ncurrs++];
+                    rdx_copy_field(line, len, 1, c->code, sizeof c->code);
+                    rdx_copy_field(line, len, 2, c->name, sizeof c->name);
+                    rdx_copy_field(line, len, 3, c->symbol, sizeof c->symbol);
+                    c->fav = 0;
+                    for (int32_t i = 0; i < nfavs; i++) {
+                        if (strcmp(favs[i], c->code) == 0) { c->fav = 1; break; }
+                    }
+                }
+            }
+        }
+        if (end >= total) break;
+        start = end + 1u;
+    }
+    qsort(g_rdx_comp_currs, (size_t)g_rdx_comp_ncurrs, sizeof(RdxCurrEntry), rdx_comp_cmp);
+    rdx_comp_attach();
+    if (g_rdx_comp_entry) rdx_comp_update();
 }
 
 // ---------------------------------------------------------------------------
@@ -999,6 +2061,7 @@ extern void *adw_preferences_group_new(void);
 extern void adw_preferences_group_add(void *self, void *child);
 extern void adw_preferences_group_set_title(void *self, const char *title);
 extern void adw_preferences_row_set_title(void *self, const char *title);
+extern void adw_preferences_row_set_use_markup(void *self, int use_markup);
 extern void adw_action_row_set_subtitle(void *self, const char *subtitle);
 extern void adw_action_row_set_title_lines(void *self, int title_lines);
 extern void adw_action_row_set_activatable_widget(void *self, void *widget);
@@ -1036,11 +2099,23 @@ typedef struct {
     int32_t last_dec;
     int32_t last_bitpct;
     int32_t syncing;
-    char labels[32][192];
+    int32_t want_favorites;
+    char labels[40][192];
     int32_t vals[12];
 } RdxPrefs;
 
+typedef struct {
+    char code[8];
+    char name[96];
+    char symbol[24];
+    int32_t fav;
+} RdxCurr;
+
 static RdxPrefs *g_rdx_prefs = NULL;
+static RdxCurr g_rdx_currs[256];
+static int32_t g_rdx_ncurrs = 0;
+static char g_rdx_pref_fav_codes[256][8];
+static int32_t g_rdx_pref_nfavs = 0;
 static void *g_rdx_prefs_win = NULL;
 static int32_t g_rdx_prefs_old_w = 0;
 static int32_t g_rdx_prefs_old_h = 0;
@@ -1048,6 +2123,13 @@ static int32_t g_rdx_prefs_swing = 0;
 static void *g_rdx_restore_win = NULL;
 static int32_t g_rdx_restore_w = 0;
 static int32_t g_rdx_restore_h = 0;
+static void *g_rdx_fav_rows[256];
+static void *g_rdx_fav_switches[256];
+static char g_rdx_fav_hay[256][224];
+static int32_t g_rdx_nfav_rows = 0;
+static int32_t g_rdx_fav_syncing = 0;
+static int32_t g_rdx_fav_pushed = 0;
+
 static int rdx_restore_win_cb(void *data) {
     (void)data;
     if (g_rdx_restore_win && g_rdx_restore_w > 0 && g_rdx_restore_h > 0) {
@@ -1059,31 +2141,53 @@ static int rdx_restore_win_cb(void *data) {
     return 0;
 }
 
-static int rdx_parse_int(const char **pp) {
-    const char *p = *pp;
-    int neg = 0;
-    if (*p == '-') { neg = 1; p++; }
-    int v = 0;
-    while (*p >= '0' && *p <= '9') { v = v * 10 + (*p - '0'); p++; }
-    if (*p == '\t') p++;
-    *pp = p;
-    return neg ? -v : v;
+static int rdx_in_fav_codes(const char *code) {
+    for (int32_t i = 0; i < g_rdx_pref_nfavs; i++) {
+        if (strcmp(g_rdx_pref_fav_codes[i], code) == 0) return 1;
+    }
+    return 0;
 }
 
 static void rdx_parse_prefs(const char *data, RdxPrefs *p, int want_labels) {
-    char buf[8192];
-    char *L[64];
-    rdx_split_lines(data ? data : "", L, 64, buf, sizeof(buf));
-    if (L[0][0] == 'V' && L[0][1] == '\t') {
-        const char *q = L[0] + 2;
-        for (int i = 0; i < 11; i++) p->vals[i] = rdx_parse_int(&q);
-    }
-    if (want_labels) {
-        for (int i = 1; i < 32 && L[i][0] != '\0'; i++) {
-            const char *src = (L[i][0] == 'L' && L[i][1] == '\t') ? L[i] + 2 : L[i];
-            strncpy(p->labels[i - 1], src, sizeof(p->labels[0]) - 1u);
-            p->labels[i - 1][sizeof(p->labels[0]) - 1u] = '\0';
+    if (!data) data = "";
+    if (want_labels) p->want_favorites = 0;
+    int label_count = 0;
+    g_rdx_ncurrs = 0;
+    g_rdx_pref_nfavs = 0;
+    size_t total = strlen(data);
+    size_t start = 0u;
+    while (start <= total) {
+        size_t end = start;
+        while (end < total && data[end] != '\n') end++;
+        if (end > start) {
+            const char *line = data + start;
+            size_t len = end - start;
+            char tag[4];
+            rdx_copy_field(line, len, 0, tag, sizeof tag);
+            if (strcmp(tag, "V") == 0) {
+                for (int i = 0; i < 11; i++) p->vals[i] = rdx_to_int_field(line, len, i + 1);
+            } else if (strcmp(tag, "W") == 0) {
+                p->want_favorites = rdx_to_int_field(line, len, 1);
+            } else if (strcmp(tag, "L") == 0) {
+                if (want_labels && label_count < 40) {
+                    rdx_copy_field(line, len, 1, p->labels[label_count++], sizeof(p->labels[0]));
+                }
+            } else if (strcmp(tag, "F") == 0) {
+                if (g_rdx_pref_nfavs < 256) {
+                    rdx_copy_field(line, len, 1, g_rdx_pref_fav_codes[g_rdx_pref_nfavs++], 8u);
+                }
+            } else if (strcmp(tag, "C") == 0) {
+                if (g_rdx_ncurrs < 256) {
+                    RdxCurr *c = &g_rdx_currs[g_rdx_ncurrs++];
+                    rdx_copy_field(line, len, 1, c->code, sizeof c->code);
+                    rdx_copy_field(line, len, 2, c->name, sizeof c->name);
+                    rdx_copy_field(line, len, 3, c->symbol, sizeof c->symbol);
+                    c->fav = rdx_in_fav_codes(c->code);
+                }
+            }
         }
+        if (end >= total) break;
+        start = end + 1u;
     }
 }
 
@@ -1134,11 +2238,94 @@ static void on_pref_spin_bitpct(void *row, void *pspec, void *data) {
     for (int i = 0; i < -delta; i++) rdx_prefs_activate("pref-bitpct-dec");
 }
 
+static void on_fav_switch(void *sw, void *pspec, void *data) {
+    (void)pspec;
+    if (g_rdx_fav_syncing) return;
+    int idx = (int)(uintptr_t)data;
+    if (idx < 1 || idx > g_rdx_ncurrs) return;
+    RdxCurr *c = &g_rdx_currs[idx - 1];
+    int active = gtk_switch_get_active(sw) ? 1 : 0;
+    c->fav = active;
+    snprintf(g_rdx_fav_pending, sizeof g_rdx_fav_pending, "%s\t%d", c->code, active);
+    g_rdx_fav_pending_set = 1;
+    rdx_prefs_activate("fav-toggle");
+}
+
+static void on_fav_search_changed(void *search, void *data) {
+    (void)data;
+    const char *q = gtk_editable_get_text(search);
+    for (int32_t i = 0; i < g_rdx_nfav_rows; i++) {
+        if (!g_rdx_fav_rows[i]) continue;
+        int vis = (!q || !*q || rdx_contains_ci(g_rdx_fav_hay[i], q)) ? 1 : 0;
+        gtk_widget_set_visible(g_rdx_fav_rows[i], vis);
+    }
+}
+
+static void rdx_open_favorites(RdxPrefs *p) {
+    if (!p || !p->dialog) return;
+    const char *title = p->labels[15][0] ? p->labels[15] : "Favorite Currencies";
+    const char *search_ph = p->labels[31][0] ? p->labels[31] : "Search currencies";
+    void *content = gtk_box_new(1, 0);
+    void *header = adw_header_bar_new();
+    void *title_lbl = gtk_label_new(title);
+    adw_header_bar_set_title_widget(header, title_lbl);
+    gtk_box_append(content, header);
+    void *search = gtk_search_entry_new();
+    gtk_search_entry_set_placeholder_text(search, search_ph);
+    gtk_widget_set_margin_top(search, 12);
+    gtk_widget_set_margin_bottom(search, 6);
+    gtk_widget_set_margin_start(search, 12);
+    gtk_widget_set_margin_end(search, 12);
+    g_signal_connect_data(search, "search-changed", (BloodGCallback)on_fav_search_changed, NULL, NULL, 0);
+    gtk_box_append(content, search);
+    void *list = gtk_list_box_new();
+    gtk_widget_add_css_class(list, "boxed-list");
+    gtk_widget_set_margin_top(list, 6);
+    gtk_widget_set_margin_bottom(list, 12);
+    gtk_widget_set_margin_start(list, 12);
+    gtk_widget_set_margin_end(list, 12);
+    gtk_widget_set_valign(list, 1);
+    gtk_list_box_set_selection_mode(list, 0);
+    g_rdx_fav_rows[0] = NULL;
+    g_rdx_nfav_rows = 0;
+    for (int32_t i = 0; i < g_rdx_ncurrs && i < 256; i++) {
+        RdxCurr *c = &g_rdx_currs[i];
+        void *row = adw_action_row_new();
+        adw_preferences_row_set_use_markup(row, 0);
+        adw_preferences_row_set_title(row, c->name);
+        adw_action_row_set_subtitle(row, c->code);
+        void *sw = gtk_switch_new();
+        gtk_widget_set_valign(sw, 2);
+        gtk_switch_set_active(sw, c->fav ? 1 : 0);
+        g_object_set_data(sw, "rdx-fav-idx", (void *)(uintptr_t)(i + 1));
+        g_signal_connect_data(sw, "notify::active", (BloodGCallback)on_fav_switch,
+                              (void *)(uintptr_t)(i + 1), NULL, 0);
+        gtk_widget_set_visible(sw, 1);
+        adw_action_row_add_suffix(row, sw);
+        gtk_widget_set_visible(row, 1);
+        gtk_list_box_append(list, row);
+        g_rdx_fav_rows[i] = row;
+        g_rdx_fav_switches[i] = sw;
+        char nl[128];
+        rdx_lower_copy(c->name, nl, sizeof nl);
+        snprintf(g_rdx_fav_hay[i], sizeof g_rdx_fav_hay[i], "%s %s", nl, c->code);
+        g_rdx_nfav_rows++;
+    }
+    void *scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(scroll, 2, 1);
+    gtk_widget_set_vexpand(scroll, 1);
+    gtk_scrolled_window_set_child(scroll, list);
+    gtk_box_append(content, scroll);
+    void *page = adw_navigation_page_new(content, title);
+    adw_preferences_dialog_push_subpage(p->dialog, page);
+    g_rdx_fav_pushed = 1;
+}
+
 static void on_pref_favorites(void *row, void *data) {
     (void)row;
     (void)data;
     if (!g_rdx_prefs || g_rdx_prefs->syncing) return;
-    rdx_prefs_activate("pref-favorites");
+    rdx_open_favorites(g_rdx_prefs);
 }
 
 static void rdx_prefs_update(const char *data) {
@@ -1161,6 +2348,16 @@ static void rdx_prefs_update(const char *data) {
     p->last_dec = p->vals[0];
     p->last_bitpct = p->vals[7];
     p->syncing = 0;
+    g_rdx_fav_syncing = 1;
+    for (int32_t i = 0; i < g_rdx_nfav_rows && i < g_rdx_ncurrs; i++) {
+        if (g_rdx_fav_switches[i]) {
+            gtk_switch_set_active(g_rdx_fav_switches[i], g_rdx_currs[i].fav ? 1 : 0);
+        }
+    }
+    g_rdx_fav_syncing = 0;
+    if (p->want_favorites && !g_rdx_fav_pushed) {
+        rdx_open_favorites(p);
+    }
 }
 
 static void *rdx_make_switch(RdxPrefs *p, const char *title, const char *action, int active) {
@@ -1212,6 +2409,8 @@ static void rdx_prefs_build_and_present(void *win, const char *data) {
     RdxPrefs *p = (RdxPrefs *)calloc(1u, sizeof(RdxPrefs));
     if (!p) return;
     rdx_parse_prefs(data, p, 1);
+    g_rdx_fav_pushed = 0;
+    g_rdx_nfav_rows = 0;
     void *dlg = adw_preferences_dialog_new();
     g_object_ref_sink(dlg);
     adw_dialog_set_title(dlg, p->labels[0][0] ? p->labels[0] : "Preferences");
@@ -1312,6 +2511,8 @@ static void rdx_prefs_cleanup(void) {
     g_rdx_prefs_old_w = 0;
     g_rdx_prefs_old_h = 0;
     g_rdx_prefs_swing = 0;
+    g_rdx_fav_pushed = 0;
+    g_rdx_nfav_rows = 0;
     if (g_rdx_prefs) {
         free(g_rdx_prefs);
         g_rdx_prefs = NULL;

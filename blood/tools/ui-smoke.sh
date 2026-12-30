@@ -13,7 +13,7 @@ APP="${RADIX_BIN:-$ROOT/app/radix}"
 OUT="${1:-/tmp/ai-agent/radix-blood-ui/shots}"
 WORK="${OUT}/work"
 HOME_DIR="${WORK}/home"
-mkdir -p "$OUT" "$HOME_DIR/state" "$HOME_DIR/runtime"
+mkdir -p "$OUT" "$HOME_DIR/state" "$HOME_DIR/runtime" "$HOME_DIR/cache"
 
 if [[ ! -x "$APP" ]]; then
     echo "missing binary: $APP (build with: cd blood/app && blood build --release radix.main -o radix)" >&2
@@ -34,7 +34,7 @@ shot_static() {
     rm -rf "$HOME_DIR/state"/*
     env G_DEBUG=fatal-warnings GTK_A11Y=none NO_AT_BRIDGE=1 \
         LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 RADIX_LANG=en HOME="$HOME_DIR" \
-        XDG_STATE_HOME="$HOME_DIR/state" XDG_RUNTIME_DIR="$HOME_DIR/runtime" \
+        XDG_STATE_HOME="$HOME_DIR/state" XDG_CACHE_HOME="$HOME_DIR/cache" XDG_RUNTIME_DIR="$HOME_DIR/runtime" \
         GSK_RENDERER=gl timeout 30 xvfb-run -a -s "-screen 0 1024x768x24" \
         "$APP" --screenshot "$OUT/$name.png" "$@" >"$OUT/$name.log" 2>&1
     [[ -s "$OUT/$name.png" ]] || { echo "FAILED: $name (no screenshot)" >&2; cat "$OUT/$name.log" >&2; exit 1; }
@@ -49,7 +49,6 @@ shot_static financial_dark --dark --mode financial
 shot_static programming_dark --dark --mode programming
 shot_static keyboard_dark --dark --mode keyboard
 shot_static conversion_dark --dark --mode conversion --entry 5
-shot_static favorites_dark --dark --mode basic --view favorites
 shot_static help_dark --dark --mode basic --view help
 shot_static fx_fallback_dark --dark --mode advanced --view fx
 shot_static vars_fallback_dark --dark --mode advanced --view vars
@@ -72,7 +71,7 @@ live_shots() {
         rm -rf "$HOME_DIR/state"/*
         env "${fatal_env[@]}" GTK_A11Y=none NO_AT_BRIDGE=1 \
             LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 RADIX_LANG=en HOME="$HOME_DIR" \
-            XDG_STATE_HOME="$HOME_DIR/state" XDG_RUNTIME_DIR="$HOME_DIR/runtime" \
+            XDG_STATE_HOME="$HOME_DIR/state" XDG_CACHE_HOME="$HOME_DIR/cache" XDG_RUNTIME_DIR="$HOME_DIR/runtime" \
             GSK_RENDERER=gl "$APP" --dark "$@" >"$OUT/$name.log" 2>&1 &
         APP_PID=$!
         wait_window || { echo "FAILED: $name window never appeared" >&2; cat "$OUT/$name.log" >&2; exit 1; }
@@ -101,6 +100,9 @@ live_shots() {
     launch prefs_live --view prefs
     capture prefs_live
     stop_app
+    launch favorites_live --view favorites
+    capture favorites_live
+    stop_app
     launch evaluated_live --mode basic
     xdotool mousemove --window "$win" 200 330 click 1
     xdotool type --delay 30 "2+2"
@@ -120,6 +122,16 @@ live_shots() {
     xdotool mousemove --window "$win" 252 28 click 1
     sleep 0.8
     capture mode_menu_live
+    stop_app
+
+    launch completion_live --mode basic
+    xdotool mousemove --window "$win" 150 325 click 1
+    sleep 0.2
+    xdotool type --delay 50 "US"
+    sleep 0.7
+    capture completion_live
+    xdotool key Escape
+    sleep 0.3
     stop_app
 
     launch fx_live --mode advanced

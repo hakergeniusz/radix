@@ -180,8 +180,20 @@ fn financial_rows(inverse: bool, lang: u32) -> Vec<PadRow> {
     ]
 }
 
-fn programming_rows(inverse: bool, lang: u32, base: u32) -> Vec<PadRow> {
+fn programming_rows(inverse: bool, lang: u32, base: u32, word_bits: u32) -> Vec<PadRow> {
     let hex = base == 16u32
+    let base_lbl = match base {
+        16u32 => tr(lang, "Hexadecimal")
+        2u32 => tr(lang, "Binary")
+        8u32 => tr(lang, "Octal")
+        _ => tr(lang, "Decimal")
+    }
+    let word_lbl = match word_bits {
+        8u32 => "8-bit"
+        16u32 => "16-bit"
+        32u32 => "32-bit"
+        _ => "64-bit"
+    }
     [
         PadRow { items: [
             act("kp_inv", "⇧⁻¹", "inverse", "radix-btn inverse-toggle")
@@ -224,8 +236,8 @@ fn programming_rows(inverse: bool, lang: u32, base: u32) -> Vec<PadRow> {
             equals_btn()
         ] }
         PadRow { items: [
-            act("kp_base", tr(lang, "Decimal"), "base", "radix-btn")
-            act("kp_word", "64-bit", "word", "radix-btn")
+            act("kp_base", base_lbl.clone(), "base", "radix-btn")
+            act("kp_word", word_lbl.clone(), "word", "radix-btn")
             act("kp_charcode", "á", "charcode", "radix-btn")
             digit("0"), tok("kp_dot", ".", ".", "radix-btn")
             act("kp_vars", "x", "vars", "radix-btn")
@@ -256,12 +268,12 @@ fn conversion_rows(cat: u32, slot: str, lang: u32) -> Vec<PadRow> {
     rows
 }
 
-pub fn keypad(mode: u32, inverse: bool, base: u32, cat: u32, slot: str, lang: u32) -> Vec<PadRow> {
+pub fn keypad(mode: u32, inverse: bool, base: u32, cat: u32, slot: str, lang: u32, word_bits: u32) -> Vec<PadRow> {
     match mode {
         0u32 => basic_rows()
         1u32 => advanced_rows(inverse, lang)
         2u32 => financial_rows(inverse, lang)
-        3u32 => programming_rows(inverse, lang, base)
+        3u32 => programming_rows(inverse, lang, base, word_bits)
         4u32 => conversion_rows(cat, slot, lang)
         _ => []
     }
@@ -331,17 +343,17 @@ pub fn function_catalog() -> Vec<(str, str, str)> {
 }
 
 test "keypad_basic_rows_and_catalog" {
-    let rows = keypad(0u32, false, 10u32, 7u32, "", 0u32)
+    let rows = keypad(0u32, false, 10u32, 7u32, "", 0u32, 64u32)
     assert rows.len() == 5u64
     assert rows[0u64].items[0u64].action == "clear"
     assert rows[3u64].items[4u64].action == "equals"
     assert function_catalog().len() > 40u64
-    let adv = keypad(1u32, true, 10u32, 7u32, "", 0u32)
+    let adv = keypad(1u32, true, 10u32, 7u32, "", 0u32, 64u32)
     assert adv[1u64].items[0u64].label == "sin⁻¹"
-    let conv = keypad(4u32, false, 10u32, 7u32, "", 0u32)
+    let conv = keypad(4u32, false, 10u32, 7u32, "", 0u32, 64u32)
     assert conv.len() == 5u64
     assert conv[0u64].items[0u64].label == "C"
-    assert keypad(5u32, false, 10u32, 7u32, "", 0u32).len() == 0u64
-    let conv_hex = keypad(4u32, false, 10u32, 9u32, "", 0u32)
+    assert keypad(5u32, false, 10u32, 7u32, "", 0u32, 64u32).len() == 0u64
+    let conv_hex = keypad(4u32, false, 10u32, 9u32, "", 0u32, 64u32)
     assert conv_hex[1u64].items.len() == 5u64
 }

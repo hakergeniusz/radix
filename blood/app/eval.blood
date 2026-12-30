@@ -670,8 +670,7 @@ priv fn eval_node(mut r: Run, idx: u64) -> i64 needs { Num } {
         } else {
             r.env.funcs.push(uf)
         }
-        show_params(r.env, text.clone(), params.clone())
-        return 0i64
+        return show_params(r.env, text.clone(), params.clone())
     }
     if kind == A_CALL {
         let name = text.clone()

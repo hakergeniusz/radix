@@ -1,0 +1,119 @@
+/// Display helpers not tied to one widget: prime factorization (docs/02
+/// §8.2 "Factorize [Ctrl+F]", porting src/win.rs::factorize).
+namespace radix
+
+pub struct FactorOut {
+    pub ok: bool = false
+    pub text: str = ""
+    pub env: Env = Env {}
+}
+
+const FACTOR_U64_MAX: u64 = 18446744073709551615u64
+const FACTOR_STEP_CAP: u64 = 20000000u64
+
+pub fn parse_decimal_u64(s: str) -> Option<u64> {
+    if s.is_empty() { return .None }
+    let v: u64 = 0u64
+    let i: u64 = 0u64
+    while i < s.len() {
+        let c = s.byte(i)
+        if c < 48u8 || c > 57u8 { return .None }
+        let d: u64 = (c - 48u8).to_u64()
+        if v > (FACTOR_U64_MAX - d) / 10u64 { return .None }
+        v = v * 10u64 + d
+        i += 1u64
+    }
+    return .Some(v)
+}
+
+/// Trial-division prime factorization with the same 20M-step cap and sorted
+/// factor order as the Rust reference (values above u64 report "Too large").
+pub fn prime_factors(mut n: u64) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    let d: u64 = 2u64
+    let steps: u64 = 0u64
+    while d * d <= n {
+        while n % d == 0u64 {
+            out.push("${d}")
+            n /= d
+        }
+        if d == 2u64 { d = 3u64 } else { d += 2u64 }
+        steps += 1u64
+        if steps > FACTOR_STEP_CAP { return .None }
+    }
+    if n > 1u64 { out.push("${n}") }
+    return .Some(out)
+}
+
+pub fn factorize_expression(raw: str, base_env: Env, lang: u32) -> FactorOut needs { Num } {
+    let expr = raw.trim()
+    if expr.ends_with("=") {
+        expr = expr[0u64..expr.len() - 1u64].trim()
+    }
+    let ev = evaluate(expr.clone(), base_env)
+    if !ev.ok {
+        return FactorOut { ok: false, text: tr(lang, "Cannot factorize the current expression"), env: ev.env }
+    }
+    if Num.is_exact(ev.val) == 0i32 || Num.is_integral(ev.val) == 0i32 || Num.is_negative(ev.val) != 0i32 {
+        return FactorOut { ok: false, text: tr(lang, "Factorization needs a positive integer"), env: ev.env }
+    }
+    let digits = to_int_str(ev.val)
+    let parsed = parse_decimal_u64(digits)
+    if parsed is .None {
+        return FactorOut { ok: false, text: tr(lang, "Too large to factorize"), env: ev.env }
+    }
+    let n = parsed ?? 1u64
+    if n < 2u64 {
+        return FactorOut { ok: false, text: tr(lang, "Factorization needs a positive integer"), env: ev.env }
+    }
+    let factors = prime_factors(mut n)
+    if factors is .None {
+        return FactorOut { ok: false, text: tr(lang, "Too large to factorize"), env: ev.env }
+    }
+    let list = factors ?? []
+    let body = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < list.len() {
+        if i > 0u64 { body.push_str("×") }
+        body.push_str(list[i].clone())
+        i += 1u64
+    }
+    FactorOut { ok: true, text: body.to_str() ?? "", env: ev.env }
+}
+
+test "factorization" {
+    provide { Num } {
+        let env = Env {}
+        let a = factorize_expression("360", env.clone(), 0u32)
+        assert a.ok && a.text == "2×2×2×3×3×5"
+        let b = factorize_expression("97", env.clone(), 0u32)
+        assert b.ok && b.text == "97"
+        let c = factorize_expression("97=", env.clone(), 0u32)
+        assert c.ok && c.text == "97"
+        let d = factorize_expression("1", env.clone(), 0u32)
+        assert !d.ok && d.text == "Factorization needs a positive integer"
+        let e = factorize_expression("1/2", env.clone(), 0u32)
+        assert !e.ok && e.text == "Factorization needs a positive integer"
+        let f = factorize_expression("abc", env.clone(), 0u32)
+        assert !f.ok && f.text == "Cannot factorize the current expression"
+        let g = factorize_expression("2^64", env.clone(), 0u32)
+        assert !g.ok && g.text == "Too large to factorize"
+        assert parse_decimal_u64("18446744073709551616") is .None
+        assert parse_decimal_u64("123") == .Some(123u64)
+    }
+}
+
+test "user_function_define_and_call" {
+    provide { Num } {
+        let env = Env {}
+        let def = evaluate("f(x)=x^2+1", env.clone())
+        assert def.ok
+        assert def.env.funcs.len() == 1u64
+        assert def.env.funcs[0u64].name == "f"
+        let call = evaluate("f(3)", def.env.clone())
+        assert call.ok
+        assert to_double(call.val) == 10.0
+        let bad = evaluate("f(3;4)", def.env.clone())
+        assert !bad.ok
+    }
+}
