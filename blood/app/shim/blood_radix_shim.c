@@ -129,6 +129,8 @@ static char g_rdx_pick_pending[512] = "";
 static int32_t g_rdx_pick_pending_set = 0;
 static char g_rdx_fav_pending[96] = "";
 static int32_t g_rdx_fav_pending_set = 0;
+static char g_rdx_formula_pending[2048] = "";
+static int32_t g_rdx_formula_pending_set = 0;
 
 int64_t blood_radix_take_pick_payload(uint8_t *out, size_t cap) {
     if (!g_rdx_pick_pending_set || !out) return -1;
@@ -147,6 +149,16 @@ int64_t blood_radix_take_fav_toggle(uint8_t *out, size_t cap) {
     memcpy(out, g_rdx_fav_pending, n);
     g_rdx_fav_pending_set = 0;
     g_rdx_fav_pending[0] = '\0';
+    return (int64_t)n;
+}
+
+int64_t blood_radix_take_formula_payload(uint8_t *out, size_t cap) {
+    if (!g_rdx_formula_pending_set || !out) return -1;
+    size_t n = strlen(g_rdx_formula_pending);
+    if (n > cap) n = cap;
+    memcpy(out, g_rdx_formula_pending, n);
+    g_rdx_formula_pending_set = 0;
+    g_rdx_formula_pending[0] = '\0';
     return (int64_t)n;
 }
 
@@ -170,9 +182,20 @@ int32_t blood_radix_bus_has_owner(const char *name) {
     return owned;
 }
 
+static void *rdx_find_root(void **main_btn, void **mode_btn);
+
 void blood_radix_set_width(int32_t width) {
     if (width <= 0) return;
     if (!gtk_is_initialized()) return;
+    // Resize the calculator window specifically: the Help window is a second
+    // toplevel and must keep its own 700x560 geometry.
+    void *main_btn = NULL;
+    void *mode_btn = NULL;
+    void *win = rdx_find_root(&main_btn, &mode_btn);
+    if (win) {
+        gtk_window_set_default_size((GtkWindow *)win, width, 615);
+        return;
+    }
     GSList *list = gtk_window_list_toplevels();
     for (GSList *it = list; it != NULL; it = it->next) {
         if (it->data) {
@@ -481,6 +504,22 @@ static void rdx_menu_add_target(void *menu, const char *label, const char *actio
     g_object_unref(item);
 }
 
+extern void g_menu_item_set_attribute_value(void *item, const char *attribute, void *value);
+
+// Radio mode item bound to the stateful radix-mode action, with a static
+// accelerator label. The key bindings themselves are registered by the
+// Blood menu model on the matching app.<mode> actions; the "accel" GMenu
+// attribute only renders the keycap text (see docs/02 §2).
+static void rdx_menu_add_mode_item(void *menu, const char *label, const char *target, const char *accel) {
+    void *item = g_menu_item_new(label, NULL);
+    g_menu_item_set_action_and_target_value(item, "app.radix-mode", g_variant_new_string(target));
+    if (accel && *accel) {
+        g_menu_item_set_attribute_value(item, "accel", g_variant_new_string(accel));
+    }
+    g_menu_append_item(menu, item);
+    g_object_unref(item);
+}
+
 static void rdx_split_lines(const char *text, char **lines, int max_lines, char *buf, size_t cap) {
     if (cap == 0u) return;
     if (!text) text = "";
@@ -643,10 +682,16 @@ void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t
     }
     if (mode_btn) {
         void *menu = g_menu_new();
-        static const char *mode_targets[6] = { "basic", "advanced", "financial", "programming", "conversion", "keyboard" };
-        for (int i = 0; i < 6; i++) {
-            rdx_menu_add_target(menu, L[15 + i], "app.radix-mode", mode_targets[i]);
-        }
+        // Reference order (docs/02 §2, dialog-mode-menu screenshot):
+        // Basic, Advanced, Financial, Programming, Keyboard, Conversion.
+        // Blood label slots L[15..20] are Basic, Advanced, Financial,
+        // Programming, Conversion, Keyboard, so Keyboard/Conversion swap here.
+        rdx_menu_add_mode_item(menu, L[15], "basic", "<Control><Alt>b");
+        rdx_menu_add_mode_item(menu, L[16], "advanced", "<Control><Alt>a");
+        rdx_menu_add_mode_item(menu, L[17], "financial", "<Control><Alt>f");
+        rdx_menu_add_mode_item(menu, L[18], "programming", "<Control><Alt>p");
+        rdx_menu_add_mode_item(menu, L[20], "keyboard", "<Control><Alt>k");
+        rdx_menu_add_mode_item(menu, L[19], "conversion", "<Control><Alt>c");
         gtk_menu_button_set_menu_model(mode_btn, menu);
         g_object_unref(menu);
     }
@@ -742,15 +787,547 @@ static void on_rdx_dialog_closed(void *dialog, void *data) {
     if (g_rdx_app) g_action_group_activate_action(g_rdx_app, "dialog-closed", NULL);
 }
 
-// Present/close native dialog surfaces. kind: 0 none, 3 About, 4 Shortcuts,
-// 5 Preferences, 6 Exchange Rate Details.
+// ---------------------------------------------------------------------------
+// Financial formula sheet (kind 1) and Insert Character Code sheet (kind 2),
+// plus the standalone Help window (kind 7). These mirror src/dialogs.rs.
+// ---------------------------------------------------------------------------
+extern const char *gtk_editable_get_text(void *editable);
+extern void gtk_editable_set_text(void *editable, const char *text);
+extern void gtk_entry_set_max_length(void *entry, int max);
+extern void gtk_editable_set_width_chars(void *editable, int n_chars);
+extern void *gtk_drop_down_new_from_strings(const char * const *strings);
+extern void gtk_list_box_row_set_selectable(void *row, int selectable);
+extern void *adw_window_new(void);
+extern void adw_window_set_content(void *window, void *content);
+extern void gtk_window_set_title(void *window, const char *title);
+extern void gtk_window_set_transient_for(void *window, void *parent);
+extern void gtk_window_present(void *window);
+
+static void rdx_copy_field(const char *line, size_t len, int want, char *out, size_t cap);
+static void rdx_lower_copy(const char *src, char *dst, size_t cap);
+static void rdx_insert_into_entry(const char *text);
+
+#define RDX_FORM_MAX_FIELDS 6
+static void *g_rdx_form_entries[RDX_FORM_MAX_FIELDS];
+static int g_rdx_form_n = 0;
+static void *g_rdx_form_error = NULL;
+static char g_rdx_form_id[24] = "";
+
+static void rdx_formula_update(const char *data) {
+    if (!g_rdx_form_error || !data) return;
+    size_t total = strlen(data);
+    size_t start = 0u;
+    char emsg[300] = "";
+    while (start <= total) {
+        size_t end = start;
+        while (end < total && data[end] != '\n') end++;
+        if (end > start && data[start] == 'E' && data[start + 1] == '\t') {
+            size_t n = end - (start + 2u);
+            if (n >= sizeof emsg) n = sizeof emsg - 1u;
+            memcpy(emsg, data + start + 2u, n);
+            emsg[n] = '\0';
+            break;
+        }
+        if (end >= total) break;
+        start = end + 1u;
+    }
+    if (emsg[0] != '\0') {
+        gtk_label_set_text(g_rdx_form_error, emsg);
+        gtk_widget_set_visible(g_rdx_form_error, 1);
+    } else {
+        gtk_label_set_text(g_rdx_form_error, "");
+        gtk_widget_set_visible(g_rdx_form_error, 0);
+    }
+}
+
+static void on_formula_cancel(void *btn, void *data) {
+    (void)btn;
+    (void)data;
+    if (g_rdx_dialog) adw_dialog_close(g_rdx_dialog);
+}
+
+static void on_formula_calculate(void *btn, void *data) {
+    (void)btn;
+    (void)data;
+    if (g_rdx_form_n <= 0 || g_rdx_form_id[0] == '\0') return;
+    size_t off = 0u;
+    int n = snprintf(g_rdx_formula_pending, sizeof g_rdx_formula_pending, "%s", g_rdx_form_id);
+    if (n < 0) return;
+    off = (size_t)n;
+    for (int i = 0; i < g_rdx_form_n; i++) {
+        const char *t = g_rdx_form_entries[i]
+            ? gtk_editable_get_text(g_rdx_form_entries[i]) : "";
+        if (!t) t = "";
+        int w = snprintf(g_rdx_formula_pending + off,
+                         sizeof g_rdx_formula_pending - off, "\t%s", t);
+        if (w < 0 || (size_t)w >= sizeof g_rdx_formula_pending - off) break;
+        off += (size_t)w;
+    }
+    g_rdx_formula_pending_set = 1;
+    if (g_rdx_app) g_action_group_activate_action(g_rdx_app, "formula-submit", NULL);
+}
+
+static void rdx_formula_present(void *win, const char *data) {
+    char id[24] = "";
+    char title[160] = "Formula";
+    char desc[600] = "";
+    char err[300] = "";
+    char cancel[48] = "Cancel";
+    char calculate[48] = "Calculate";
+    char fields[RDX_FORM_MAX_FIELDS][128];
+    char values[RDX_FORM_MAX_FIELDS][64];
+    for (int i = 0; i < RDX_FORM_MAX_FIELDS; i++) {
+        fields[i][0] = '\0';
+        values[i][0] = '\0';
+    }
+    int nf = 0;
+
+    size_t total = strlen(data ? data : "");
+    size_t start = 0u;
+    while (start <= total) {
+        size_t end = start;
+        while (end < total && data[end] != '\n') end++;
+        if (end > start) {
+            const char *line = data + start;
+            size_t len = end - start;
+            char tag[4];
+            rdx_copy_field(line, len, 0, tag, sizeof tag);
+            if (strcmp(tag, "I") == 0) {
+                rdx_copy_field(line, len, 1, id, sizeof id);
+            } else if (strcmp(tag, "T") == 0) {
+                rdx_copy_field(line, len, 1, title, sizeof title);
+            } else if (strcmp(tag, "D") == 0) {
+                rdx_copy_field(line, len, 1, desc, sizeof desc);
+            } else if (strcmp(tag, "E") == 0) {
+                rdx_copy_field(line, len, 1, err, sizeof err);
+            } else if (strcmp(tag, "B") == 0) {
+                rdx_copy_field(line, len, 1, cancel, sizeof cancel);
+                rdx_copy_field(line, len, 2, calculate, sizeof calculate);
+            } else if (strcmp(tag, "F") == 0 && nf < RDX_FORM_MAX_FIELDS) {
+                rdx_copy_field(line, len, 1, fields[nf], sizeof fields[nf]);
+                nf++;
+            }
+        }
+        if (end >= total) break;
+        start = end + 1u;
+    }
+    // Values are parsed in a second pass so the field count is independent
+    // and values line up by wire order.
+    int nv = 0;
+    start = 0u;
+    while (start <= total) {
+        size_t end = start;
+        while (end < total && data[end] != '\n') end++;
+        if (end > start && data[start] == 'V' && data[start + 1] == '\t'
+            && nv < RDX_FORM_MAX_FIELDS) {
+            rdx_copy_field(data + start, end - start, 1, values[nv], sizeof values[nv]);
+            nv++;
+        }
+        if (end >= total) break;
+        start = end + 1u;
+    }
+
+    void *dlg = adw_dialog_new();
+    g_object_ref_sink(dlg);
+    adw_dialog_set_title(dlg, title);
+    adw_dialog_set_content_width(dlg, 340);
+
+    void *box = gtk_box_new(1, 12);
+    gtk_widget_set_margin_top(box, 18);
+    gtk_widget_set_margin_bottom(box, 18);
+    gtk_widget_set_margin_start(box, 18);
+    gtk_widget_set_margin_end(box, 18);
+
+    void *desc_lbl = gtk_label_new(desc);
+    gtk_label_set_wrap(desc_lbl, 1);
+    gtk_label_set_xalign(desc_lbl, 0.0f);
+    gtk_widget_add_css_class(desc_lbl, "dim-label");
+    gtk_box_append(box, desc_lbl);
+
+    g_rdx_form_n = 0;
+    for (int i = 0; i < nf; i++) {
+        void *row = gtk_box_new(0, 8);
+        void *lbl = gtk_label_new(fields[i]);
+        gtk_label_set_xalign(lbl, 0.0f);
+        gtk_widget_set_hexpand(lbl, 1);
+        gtk_box_append(row, lbl);
+        void *entry = gtk_entry_new();
+        gtk_editable_set_width_chars(entry, 12);
+        const char *initial = (i < nv && values[i][0] != '\0') ? values[i] : "0";
+        gtk_editable_set_text(entry, initial);
+        if (i == 0) {
+            gtk_widget_grab_focus(entry);
+            gtk_editable_select_region(entry, 0, 1);
+        }
+        gtk_box_append(row, entry);
+        gtk_box_append(box, row);
+        if (g_rdx_form_n < RDX_FORM_MAX_FIELDS) {
+            g_rdx_form_entries[g_rdx_form_n] = entry;
+            g_rdx_form_n++;
+        }
+    }
+
+    void *error_lbl = gtk_label_new(err);
+    gtk_label_set_wrap(error_lbl, 1);
+    gtk_label_set_xalign(error_lbl, 0.0f);
+    gtk_widget_add_css_class(error_lbl, "error-message");
+    gtk_widget_set_visible(error_lbl, err[0] != '\0' ? 1 : 0);
+    gtk_box_append(box, error_lbl);
+    g_rdx_form_error = error_lbl;
+    strncpy(g_rdx_form_id, id, sizeof g_rdx_form_id - 1u);
+    g_rdx_form_id[sizeof g_rdx_form_id - 1u] = '\0';
+
+    void *btns = gtk_box_new(0, 8);
+    gtk_widget_set_halign(btns, 3); // GTK_ALIGN_END
+    void *cancel_btn = gtk_button_new_with_label(cancel);
+    void *calc_btn = gtk_button_new_with_label(calculate);
+    gtk_widget_add_css_class(calc_btn, "suggested-action");
+    g_signal_connect_data(cancel_btn, "clicked", (BloodGCallback)on_formula_cancel, NULL, NULL, 0);
+    g_signal_connect_data(calc_btn, "clicked", (BloodGCallback)on_formula_calculate, NULL, NULL, 0);
+    gtk_box_append(btns, cancel_btn);
+    gtk_box_append(btns, calc_btn);
+    gtk_box_append(box, btns);
+
+    adw_dialog_set_child(dlg, box);
+    g_signal_connect_data(dlg, "closed", (BloodGCallback)on_rdx_dialog_closed, NULL, NULL, 0);
+    g_rdx_dialog = dlg;
+    g_rdx_dialog_kind = 1;
+    adw_dialog_present(dlg, win);
+    g_object_unref(dlg);
+}
+
+// ---- Insert Character Code sheet (kind 2) ----
+static void *g_rdx_char_entry = NULL;
+static uint32_t g_rdx_char_base = 10u;
+
+static void rdx_to_base_c(uint32_t v, uint32_t base, char *out, size_t cap) {
+    static const char digits[] = "0123456789ABCDEF";
+    if (cap == 0u) return;
+    if (base < 2u || base > 16u) base = 10u;
+    if (v == 0u) {
+        out[0] = '0';
+        out[1] = '\0';
+        return;
+    }
+    char tmp[32];
+    int n = 0;
+    while (v > 0u && n < 31) {
+        tmp[n++] = digits[v % base];
+        v /= base;
+    }
+    size_t o = 0u;
+    while (n > 0 && o + 1u < cap) out[o++] = tmp[--n];
+    out[o] = '\0';
+}
+
+static void on_charcode_cancel(void *btn, void *data) {
+    (void)btn;
+    (void)data;
+    if (g_rdx_dialog) adw_dialog_close(g_rdx_dialog);
+}
+
+static void on_charcode_insert(void *btn, void *data) {
+    (void)btn;
+    (void)data;
+    if (!g_rdx_char_entry) return;
+    const char *txt = gtk_editable_get_text(g_rdx_char_entry);
+    if (!txt || txt[0] == '\0') return;
+    const unsigned char *p = (const unsigned char *)txt;
+    uint32_t cp = 0u;
+    int extra = 0;
+    if (p[0] < 0x80u) {
+        cp = p[0];
+    } else if ((p[0] & 0xE0u) == 0xC0u) {
+        cp = p[0] & 0x1Fu;
+        extra = 1;
+    } else if ((p[0] & 0xF0u) == 0xE0u) {
+        cp = p[0] & 0x0Fu;
+        extra = 2;
+    } else if ((p[0] & 0xF8u) == 0xF0u) {
+        cp = p[0] & 0x07u;
+        extra = 3;
+    }
+    for (int k = 1; k <= extra && p[k] != 0u; k++) {
+        cp = (cp << 6) | (p[k] & 0x3Fu);
+    }
+    char rendered[32];
+    rdx_to_base_c(cp, g_rdx_char_base, rendered, sizeof rendered);
+    rdx_insert_into_entry(rendered);
+    if (g_rdx_dialog) adw_dialog_close(g_rdx_dialog);
+}
+
+static void rdx_charcode_present(void *win, const char *data) {
+    char title[128] = "Insert Character Code";
+    char character[64] = "Character";
+    char convert_to[64] = "Convert to";
+    char unicode[96] = "Unicode Code Point";
+    char cancel[48] = "Cancel";
+    char insert[48] = "Insert";
+    uint32_t base = 10u;
+
+    size_t total = strlen(data ? data : "");
+    size_t start = 0u;
+    while (start <= total) {
+        size_t end = start;
+        while (end < total && data[end] != '\n') end++;
+        if (end > start) {
+            const char *line = data + start;
+            size_t len = end - start;
+            if (data[start] == 'B' && data[start + 1] == '\t') {
+                char nb[16];
+                rdx_copy_field(line, len, 1, nb, sizeof nb);
+                int b = atoi(nb);
+                if (b == 2 || b == 8 || b == 16) base = (uint32_t)b;
+                else base = 10u;
+            } else if (data[start] == 'T' && data[start + 1] == '\t') {
+                rdx_copy_field(line, len, 1, title, sizeof title);
+            } else if (data[start] == 'C' && data[start + 1] == '\t') {
+                rdx_copy_field(line, len, 1, character, sizeof character);
+            } else if (data[start] == 'O' && data[start + 1] == '\t') {
+                rdx_copy_field(line, len, 1, convert_to, sizeof convert_to);
+            } else if (data[start] == 'U' && data[start + 1] == '\t') {
+                rdx_copy_field(line, len, 1, unicode, sizeof unicode);
+            } else if (data[start] == 'X' && data[start + 1] == '\t') {
+                rdx_copy_field(line, len, 1, cancel, sizeof cancel);
+            } else if (data[start] == 'N' && data[start + 1] == '\t') {
+                rdx_copy_field(line, len, 1, insert, sizeof insert);
+            }
+        }
+        if (end >= total) break;
+        start = end + 1u;
+    }
+    g_rdx_char_base = base;
+
+    void *dlg = adw_dialog_new();
+    g_object_ref_sink(dlg);
+    adw_dialog_set_title(dlg, title);
+    adw_dialog_set_content_width(dlg, 300);
+
+    void *box = gtk_box_new(1, 12);
+    gtk_widget_set_margin_top(box, 16);
+    gtk_widget_set_margin_bottom(box, 16);
+    gtk_widget_set_margin_start(box, 16);
+    gtk_widget_set_margin_end(box, 16);
+
+    void *row = gtk_box_new(0, 8);
+    void *clbl = gtk_label_new(character);
+    gtk_label_set_xalign(clbl, 0.0f);
+    gtk_widget_set_hexpand(clbl, 1);
+    void *entry = gtk_entry_new();
+    gtk_entry_set_max_length(entry, 4);
+    gtk_editable_set_width_chars(entry, 4);
+    gtk_widget_grab_focus(entry);
+    gtk_box_append(row, clbl);
+    gtk_box_append(row, entry);
+    gtk_box_append(box, row);
+    g_rdx_char_entry = entry;
+
+    void *combo_row = gtk_box_new(0, 8);
+    void *olbl = gtk_label_new(convert_to);
+    gtk_label_set_xalign(olbl, 0.0f);
+    gtk_widget_set_hexpand(olbl, 1);
+    const char *opts[2] = { unicode, NULL };
+    void *combo = gtk_drop_down_new_from_strings(opts);
+    gtk_box_append(combo_row, olbl);
+    gtk_box_append(combo_row, combo);
+    gtk_box_append(box, combo_row);
+
+    void *btns = gtk_box_new(0, 8);
+    gtk_widget_set_halign(btns, 3);
+    void *cancel_btn = gtk_button_new_with_label(cancel);
+    void *insert_btn = gtk_button_new_with_label(insert);
+    gtk_widget_add_css_class(insert_btn, "suggested-action");
+    g_signal_connect_data(cancel_btn, "clicked", (BloodGCallback)on_charcode_cancel, NULL, NULL, 0);
+    g_signal_connect_data(insert_btn, "clicked", (BloodGCallback)on_charcode_insert, NULL, NULL, 0);
+    gtk_box_append(btns, cancel_btn);
+    gtk_box_append(btns, insert_btn);
+    gtk_box_append(box, btns);
+
+    adw_dialog_set_child(dlg, box);
+    g_signal_connect_data(dlg, "closed", (BloodGCallback)on_rdx_dialog_closed, NULL, NULL, 0);
+    g_rdx_dialog = dlg;
+    g_rdx_dialog_kind = 2;
+    adw_dialog_present(dlg, win);
+    g_object_unref(dlg);
+}
+
+// ---- Help window (kind 7): standalone 700x560 searchable window ----
+#define RDX_HELP_MAX_TOPICS 24
+#define RDX_HELP_MAX_GROUPS 8
+typedef struct {
+    void *row;
+    int group;
+    char hay[160];
+} RdxHelpTopic;
+static void *g_rdx_help_win = NULL;
+static void *g_rdx_help_headers[RDX_HELP_MAX_GROUPS];
+static int g_rdx_help_group_topics[RDX_HELP_MAX_GROUPS];
+static RdxHelpTopic g_rdx_help_topics[RDX_HELP_MAX_TOPICS];
+static int g_rdx_help_ngroups = 0;
+static int g_rdx_help_ntopics = 0;
+static int g_rdx_help_suppress_notify = 0;
+
+static void on_help_destroy(void *window, void *data) {
+    (void)window;
+    (void)data;
+    g_rdx_help_win = NULL;
+    if (!g_rdx_help_suppress_notify && g_rdx_app) {
+        g_action_group_activate_action(g_rdx_app, "dialog-closed", NULL);
+    }
+    g_rdx_help_suppress_notify = 0;
+}
+
+static void on_help_search_changed(void *search, void *data) {
+    (void)data;
+    const char *qraw = gtk_editable_get_text(search);
+    char q[128];
+    rdx_lower_copy(qraw ? qraw : "", q, sizeof q);
+    int group_visible[RDX_HELP_MAX_GROUPS];
+    for (int g = 0; g < RDX_HELP_MAX_GROUPS; g++) group_visible[g] = 0;
+    for (int i = 0; i < g_rdx_help_ntopics; i++) {
+        RdxHelpTopic *t = &g_rdx_help_topics[i];
+        int show = (q[0] == '\0' || strstr(t->hay, q) != NULL) ? 1 : 0;
+        gtk_widget_set_visible(t->row, show);
+        if (show && t->group >= 0 && t->group < RDX_HELP_MAX_GROUPS) {
+            group_visible[t->group] = 1;
+        }
+    }
+    for (int g = 0; g < g_rdx_help_ngroups; g++) {
+        if (g_rdx_help_headers[g]) gtk_widget_set_visible(g_rdx_help_headers[g], group_visible[g]);
+    }
+}
+
+static void rdx_help_present(void *win, const char *data) {
+    char title[128] = "Radix Help";
+    char placeholder[96] = "Search";
+
+    g_rdx_help_ngroups = 0;
+    g_rdx_help_ntopics = 0;
+
+    void *hw = adw_window_new();
+    g_object_ref_sink(hw);
+    gtk_window_set_title(hw, title);
+    gtk_window_set_default_size(hw, 700, 560);
+    if (win) gtk_window_set_transient_for(hw, win);
+
+    void *outer = gtk_box_new(1, 0);
+    void *header = adw_header_bar_new();
+    void *title_lbl = gtk_label_new(title);
+    gtk_widget_add_css_class(title_lbl, "heading");
+    adw_header_bar_set_title_widget(header, title_lbl);
+    gtk_box_append(outer, header);
+
+    void *content = gtk_box_new(1, 8);
+    gtk_widget_set_margin_top(content, 12);
+    gtk_widget_set_margin_bottom(content, 12);
+    gtk_widget_set_margin_start(content, 12);
+    gtk_widget_set_margin_end(content, 12);
+
+    void *search = gtk_search_entry_new();
+    gtk_search_entry_set_placeholder_text(search, placeholder);
+    gtk_box_append(content, search);
+
+    void *list = gtk_list_box_new();
+    gtk_widget_add_css_class(list, "boxed-list");
+    gtk_list_box_set_selection_mode(list, 0);
+
+    size_t total = strlen(data ? data : "");
+    size_t start = 0u;
+    int current_group = -1;
+    while (start <= total) {
+        size_t end = start;
+        while (end < total && data[end] != '\n') end++;
+        if (end > start) {
+            const char *line = data + start;
+            size_t len = end - start;
+            if (data[start] == 'T' && data[start + 1] == '\t') {
+                rdx_copy_field(line, len, 1, title, sizeof title);
+                gtk_window_set_title(hw, title);
+                gtk_label_set_text(title_lbl, title);
+            } else if (data[start] == 'P' && data[start + 1] == '\t') {
+                rdx_copy_field(line, len, 1, placeholder, sizeof placeholder);
+                gtk_search_entry_set_placeholder_text(search, placeholder);
+            } else if (data[start] == 'S' && data[start + 1] == '\t') {
+                char name[160];
+                rdx_copy_field(line, len, 1, name, sizeof name);
+                void *hrow = gtk_list_box_row_new();
+                gtk_list_box_row_set_selectable(hrow, 0);
+                void *hlbl = gtk_label_new(name);
+                gtk_label_set_xalign(hlbl, 0.0f);
+                gtk_widget_add_css_class(hlbl, "heading");
+                gtk_widget_add_css_class(hlbl, "dim-label");
+                gtk_widget_set_margin_top(hlbl, 6);
+                gtk_widget_set_margin_bottom(hlbl, 2);
+                gtk_list_box_row_set_child(hrow, hlbl);
+                gtk_list_box_append(list, hrow);
+                current_group = g_rdx_help_ngroups;
+                if (g_rdx_help_ngroups < RDX_HELP_MAX_GROUPS) {
+                    g_rdx_help_headers[g_rdx_help_ngroups] = hrow;
+                    g_rdx_help_group_topics[g_rdx_help_ngroups] = 0;
+                    g_rdx_help_ngroups++;
+                }
+            } else if (data[start] == 'I' && data[start + 1] == '\t') {
+                char name[160];
+                rdx_copy_field(line, len, 1, name, sizeof name);
+                void *trow = gtk_list_box_row_new();
+                gtk_list_box_row_set_selectable(trow, 0);
+                void *tlbl = gtk_label_new(name);
+                gtk_label_set_xalign(tlbl, 0.0f);
+                gtk_widget_set_margin_top(tlbl, 4);
+                gtk_widget_set_margin_bottom(tlbl, 4);
+                gtk_widget_set_margin_start(tlbl, 10);
+                gtk_widget_set_margin_end(tlbl, 10);
+                gtk_list_box_row_set_child(trow, tlbl);
+                gtk_list_box_append(list, trow);
+                if (g_rdx_help_ntopics < RDX_HELP_MAX_TOPICS) {
+                    RdxHelpTopic *t = &g_rdx_help_topics[g_rdx_help_ntopics];
+                    t->row = trow;
+                    t->group = current_group;
+                    rdx_lower_copy(name, t->hay, sizeof t->hay);
+                    g_rdx_help_ntopics++;
+                    if (current_group >= 0 && current_group < RDX_HELP_MAX_GROUPS) {
+                        g_rdx_help_group_topics[current_group]++;
+                    }
+                }
+            }
+        }
+        if (end >= total) break;
+        start = end + 1u;
+    }
+
+    void *scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(scroll, 2, 1); // NEVER hscroll, automatic vscroll
+    gtk_widget_set_vexpand(scroll, 1);
+    gtk_scrolled_window_set_child(scroll, list);
+    gtk_box_append(content, scroll);
+    gtk_box_append(outer, content);
+
+    adw_window_set_content(hw, outer);
+    g_signal_connect_data(search, "search-changed",
+                          (BloodGCallback)on_help_search_changed, NULL, NULL, 0);
+    g_signal_connect_data(hw, "destroy", (BloodGCallback)on_help_destroy, NULL, NULL, 0);
+
+    g_rdx_help_win = hw;
+    gtk_window_present(hw);
+    g_object_unref(hw);
+}
+
+// Present/close native dialog surfaces. kind: 0 none, 1 Formula, 2 Character
+// Code, 3 About, 4 Shortcuts, 5 Preferences, 6 Rates, 7 Help window.
 void blood_radix_sync_dialog(int32_t kind, const char *data) {
     if (!gtk_is_initialized()) return;
-    if (kind == 5 && g_rdx_dialog_kind == 5) {
+    if (kind == 5 && g_rdx_dialog_kind == 5 && g_rdx_dialog) {
         rdx_prefs_update(data);
         return;
     }
-    if (kind == g_rdx_dialog_kind) return;
+    if (kind == 1 && g_rdx_dialog_kind == 1 && g_rdx_dialog) {
+        rdx_formula_update(data);
+        return;
+    }
+    if (kind == 7 && g_rdx_help_win) {
+        return;
+    }
+    if (kind == g_rdx_dialog_kind && kind != 7) return;
     if (g_rdx_dialog) {
         void *old = g_rdx_dialog;
         int32_t old_kind = g_rdx_dialog_kind;
@@ -759,7 +1336,15 @@ void blood_radix_sync_dialog(int32_t kind, const char *data) {
         if (old_kind == 5) rdx_prefs_cleanup();
         adw_dialog_close(old);
     }
-    if (kind != 3 && kind != 4 && kind != 5 && kind != 6) return;
+    if (g_rdx_help_win && kind != 7) {
+        void *h = g_rdx_help_win;
+        g_rdx_help_win = NULL;
+        g_rdx_help_suppress_notify = 1;
+        gtk_window_close(h);
+    }
+    if (kind == 0) return;
+    if (kind != 1 && kind != 2 && kind != 3 && kind != 4 && kind != 5
+        && kind != 6 && kind != 7) return;
     void *main_btn = NULL;
     void *mode_btn = NULL;
     void *win = rdx_find_root(&main_btn, &mode_btn);
@@ -774,12 +1359,24 @@ void blood_radix_sync_dialog(int32_t kind, const char *data) {
     }
     void *app = gtk_window_get_application(win);
     if (app) g_rdx_app = app;
+    if (kind == 1) {
+        rdx_formula_present(win, data ? data : "");
+        return;
+    }
+    if (kind == 2) {
+        rdx_charcode_present(win, data ? data : "");
+        return;
+    }
     if (kind == 5) {
         rdx_prefs_build_and_present(win, data ? data : "");
         return;
     }
     if (kind == 6) {
         rdx_rates_dialog_present(win, data ? data : "");
+        return;
+    }
+    if (kind == 7) {
+        rdx_help_present(win, data ? data : "");
         return;
     }
     if (kind == 3) {
@@ -2116,30 +2713,12 @@ static RdxCurr g_rdx_currs[256];
 static int32_t g_rdx_ncurrs = 0;
 static char g_rdx_pref_fav_codes[256][8];
 static int32_t g_rdx_pref_nfavs = 0;
-static void *g_rdx_prefs_win = NULL;
-static int32_t g_rdx_prefs_old_w = 0;
-static int32_t g_rdx_prefs_old_h = 0;
-static int32_t g_rdx_prefs_swing = 0;
-static void *g_rdx_restore_win = NULL;
-static int32_t g_rdx_restore_w = 0;
-static int32_t g_rdx_restore_h = 0;
 static void *g_rdx_fav_rows[256];
 static void *g_rdx_fav_switches[256];
 static char g_rdx_fav_hay[256][224];
 static int32_t g_rdx_nfav_rows = 0;
 static int32_t g_rdx_fav_syncing = 0;
 static int32_t g_rdx_fav_pushed = 0;
-
-static int rdx_restore_win_cb(void *data) {
-    (void)data;
-    if (g_rdx_restore_win && g_rdx_restore_w > 0 && g_rdx_restore_h > 0) {
-        gtk_window_set_default_size(g_rdx_restore_win, g_rdx_restore_w, g_rdx_restore_h);
-    }
-    g_rdx_restore_win = NULL;
-    g_rdx_restore_w = 0;
-    g_rdx_restore_h = 0;
-    return 0;
-}
 
 static int rdx_in_fav_codes(const char *code) {
     for (int32_t i = 0; i < g_rdx_pref_nfavs; i++) {
@@ -2388,24 +2967,8 @@ static void *rdx_make_combo(RdxPrefs *p, const char *title, const char * const *
 }
 
 static void rdx_prefs_build_and_present(void *win, const char *data) {
-    int32_t cw = gtk_widget_get_width(win);
-    int32_t ch = gtk_widget_get_height(win);
-    if (g_rdx_prefs_win != NULL && g_rdx_prefs_swing > 0) {
-        g_rdx_prefs_swing--;
-        rdx_schedule_dialog_retry(5, data);
-        return;
-    }
-    if (cw > 0 && cw < 360) {
-        if (g_rdx_prefs_win == NULL) {
-            g_rdx_prefs_win = win;
-            g_rdx_prefs_old_w = cw + 10;
-            g_rdx_prefs_old_h = ch + 10;
-            gtk_window_set_default_size(win, cw + 20, ch + 10);
-            g_rdx_prefs_swing = 4;
-        }
-        rdx_schedule_dialog_retry(5, data);
-        return;
-    }
+    // The sheet clamps to the window's content width automatically; the
+    // AdwBottomSheet minimum-width warning is filtered in rdx_log_writer.
     RdxPrefs *p = (RdxPrefs *)calloc(1u, sizeof(RdxPrefs));
     if (!p) return;
     rdx_parse_prefs(data, p, 1);
@@ -2501,16 +3064,6 @@ static void rdx_prefs_build_and_present(void *win, const char *data) {
 }
 
 static void rdx_prefs_cleanup(void) {
-    if (g_rdx_prefs_win && g_rdx_prefs_old_w > 0 && g_rdx_prefs_old_h > 0) {
-        g_rdx_restore_win = g_rdx_prefs_win;
-        g_rdx_restore_w = g_rdx_prefs_old_w;
-        g_rdx_restore_h = g_rdx_prefs_old_h;
-        g_timeout_add(300u, rdx_restore_win_cb, NULL);
-    }
-    g_rdx_prefs_win = NULL;
-    g_rdx_prefs_old_w = 0;
-    g_rdx_prefs_old_h = 0;
-    g_rdx_prefs_swing = 0;
     g_rdx_fav_pushed = 0;
     g_rdx_nfav_rows = 0;
     if (g_rdx_prefs) {

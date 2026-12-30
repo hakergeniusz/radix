@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Headless GTK4/libadwaita screenshot smoke for the Radix Blood app.
 # Static surfaces run under G_DEBUG=fatal-warnings via adw.app's screenshot
-# path. Native dialogs (About/Shortcuts/Preferences) and live menus/pickers
-# are captured from a real Xvfb window with xdotool. Interactive GtkPopover
+# path. Native dialogs (About/Shortcuts/Preferences/Favorites/Formula/
+# Character Code), the standalone Help window and live menus/pickers are
+# captured from a real Xvfb window with xdotool. Interactive GtkPopover
 # surfaces are captured without fatal-warnings because GTK 4.24 under bare
 # Xvfb emits a known Gdk frame-timings warning when a popover animates.
 # Usage: blood/tools/ui-smoke.sh [out-dir]
@@ -102,6 +103,16 @@ live_shots() {
     stop_app
     launch favorites_live --view favorites
     capture favorites_live
+    stop_app
+    # Native Help window, financial formula sheet and character-code sheet.
+    launch help_live --view help
+    capture help_live
+    stop_app
+    launch formula_live --mode financial --view formula
+    capture formula_live
+    stop_app
+    launch charcode_live --mode programming --view charcode
+    capture charcode_live
     stop_app
     launch evaluated_live --mode basic
     xdotool mousemove --window "$win" 200 330 click 1
