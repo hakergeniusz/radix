@@ -46,6 +46,15 @@ extern int64_t g_get_monotonic_time(void);
 extern void g_usleep(unsigned long microseconds);
 extern void g_free(void *mem);
 extern int g_error_matches(const GError *error, int domain, int code);
+extern void *gtk_settings_get_default(void);
+extern void gtk_init(void);
+extern void g_object_set(void *object, const char *property, ...);
+
+void blood_radix_pin_decorations(void) {
+    gtk_init();
+    void *settings = gtk_settings_get_default();
+    if (settings) g_object_set(settings, "gtk-decoration-layout", ":close", NULL);
+}
 
 int32_t blood_radix_bus_has_owner(const char *name) {
     if (!name) return 0;
