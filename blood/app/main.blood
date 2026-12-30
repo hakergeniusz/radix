@@ -3,13 +3,142 @@
 namespace radix
 
 const BLOOD_APP_ID: str = "io.github.hakergeniusz.Radix-blood"
-const MODE_NAMES: [str; 5] = ["Basic", "Advanced", "Financial", "Programming", "Conversion"]
-const MODE_BUTTONS: [str; 5] = ["Basic", "Adv", "Fin", "Prog", "Conv"]
+const APP_VERSION: str = "51.0.0-rc.7"
+const MODE_NAMES: [str; 6] = ["Basic", "Advanced", "Financial", "Programming", "Keyboard", "Conversion"]
+const MODE_KEYS: [str; 6] = ["basic", "advanced", "financial", "programming", "conversion", "keyboard"]
+const MODE_ACCELS: [str; 6] = ["<Control><Alt>b", "<Control><Alt>a", "<Control><Alt>f", "<Control><Alt>p", "<Control><Alt>c", "<Control><Alt>k"]
 const ANGLE_NAMES: [str; 3] = ["Degrees", "Radians", "Gradians"]
+const ANGLE_DISPLAY_NAMES: [str; 3] = ["Radians", "Degrees", "Gradians"]
 const WORD_NAMES: [str; 4] = ["8-bit", "16-bit", "32-bit", "64-bit"]
 const BASE_NAMES: [str; 4] = ["Decimal", "Hexadecimal", "Binary", "Octal"]
-const FORMAT_NAMES: [str; 3] = ["Automatic", "Fixed", "Scientific"]
+const FORMAT_NAMES: [str; 4] = ["Automatic", "Fixed", "Scientific", "Engineering"]
+const FORMAT_KEYS: [str; 4] = ["automatic", "fixed", "scientific", "engineering"]
 const SCHEME_NAMES: [str; 3] = ["System", "Light", "Dark"]
+const REFRESH_NAMES: [str; 4] = ["Never", "Daily", "Weekly", "Monthly"]
+const CURRENCY_DISPLAY_NAMES: [str; 2] = ["Currency Name", "Currency Code"]
+const CURRENCY_SHOW_NAMES: [str; 2] = ["All", "Favorites"]
+
+const RADIX_CSS: str = "
+.display-card {
+    background: @card_bg_color;
+    border-radius: 12px;
+}
+.display-card.flush {
+    border-radius: 0;
+}
+.display-card.flush .entry-strip {
+    border-radius: 0;
+}
+.entry-strip {
+    background: alpha(@window_fg_color, 0.06);
+    border-top: 1px solid alpha(@window_fg_color, 0.12);
+    border-radius: 0 0 12px 12px;
+    min-height: 48px;
+    padding: 2px 6px 2px 12px;
+}
+.entry-text {
+    font-size: 22px;
+    font-weight: 700;
+    padding: 6px 0;
+}
+.result-text {
+    font-size: 17px;
+    font-weight: 700;
+    padding: 0 12px 6px 12px;
+}
+.history-row {
+    border-top: 1px solid alpha(@window_fg_color, 0.12);
+    padding: 5px 12px;
+}
+.history-echo {
+    font-size: 17px;
+}
+.history-eq {
+    font-size: 14px;
+    color: alpha(@window_fg_color, 0.55);
+}
+.history-result {
+    font-size: 17px;
+    font-weight: 700;
+}
+.status-line {
+    padding: 2px 12px;
+}
+.radix-btn {
+    background: alpha(@window_fg_color, 0.10);
+    border-radius: 7px;
+    font-size: 15px;
+    padding: 0 4px;
+    min-height: 42px;
+    transition: background-color 150ms ease-out, background-image 150ms ease-out;
+}
+.radix-btn:hover {
+    background: alpha(@window_fg_color, 0.16);
+}
+.radix-btn:active {
+    background: alpha(@window_fg_color, 0.24);
+}
+.radix-btn.digit {
+    background: alpha(@window_fg_color, 0.18);
+    font-size: 17px;
+    font-weight: 700;
+}
+.radix-btn.equals {
+    background: @accent_bg_color;
+    color: @accent_fg_color;
+    font-size: 17px;
+    font-weight: 700;
+}
+.radix-btn.equals:hover {
+    background-image: linear-gradient(alpha(black, 0.10), alpha(black, 0.10));
+}
+.radix-btn.equals:active {
+    background-image: linear-gradient(alpha(black, 0.20), alpha(black, 0.20));
+}
+.radix-btn.inverse-toggle {
+    background: alpha(@accent_bg_color, 0.18);
+    color: @accent_color;
+}
+.radix-btn.inverse-toggle:checked {
+    background: @accent_bg_color;
+    color: @accent_fg_color;
+}
+.radix-btn.formula {
+    font-size: 14px;
+}
+.conv-value {
+    font-size: 30px;
+    font-weight: 700;
+    padding: 4px 12px;
+}
+.conv-pane-title {
+    font-weight: 700;
+}
+.about-name {
+    font-size: 26px;
+    font-weight: 700;
+}
+.fx-category {
+    margin-top: 8px;
+    font-weight: 700;
+}
+.help-header {
+    margin-top: 10px;
+}
+.radix-btn.empty-slot {
+    opacity: 0.35;
+}
+.fx-row {
+    min-height: 32px;
+}
+.help-topic {
+    padding: 4px 2px;
+}
+"
+
+pub extern service RadixSys {
+    fn pin_decorations() = "blood_radix_pin_decorations"
+}
 
 pub struct State {
     pub entry: str = ""
@@ -27,6 +156,7 @@ pub struct State {
     pub conv_cat: u32 = 7u32
     pub conv_from: str = "Kilometers"
     pub conv_to: str = "Miles"
+    pub conv_result: str = ""
     pub env: Env = Env {}
     pub pad_rows: Vec<PadRow> = []
     pub settings_open: bool = false
@@ -41,12 +171,23 @@ pub struct State {
     pub dialog_values: Vec<str> = []
     pub dialog_error: str = ""
     pub char_input: str = ""
+    pub math_fixes: bool = false
+    pub random_bit_flips: bool = false
+    pub bit_flip_percent: u32 = 12u32
+    pub refresh_interval: u32 = 2u32
+    pub currency_display: u32 = 0u32
+    pub currency_show: u32 = 0u32
+    pub favorites: Vec<str> = []
+    pub pick_query: str = ""
+    pub help_query: str = ""
+    pub fav_query: str = ""
 }
 
 @derive(Eq, Show)
 pub enum Msg {
     Key { token: str }
     Action { action: str }
+    MenuAction { action: str }
     SetMode { mode: u32 }
     OpenSettings
     CloseSettings
@@ -58,6 +199,23 @@ pub enum Msg {
     SetTrailing { value: bool }
     SetGroup { value: bool }
     SetScheme { index: u32 }
+    SetMathFixes { value: bool }
+    SetBitFlips { value: bool }
+    SetBitFlipPct { value: f64 }
+    SetRefresh { index: u32 }
+    SetCurrencyDisplay { index: u32 }
+    SetCurrencyShow { index: u32 }
+    OpenAbout
+    OpenShortcuts
+    OpenHelp
+    OpenFx
+    OpenVars
+    OpenFavorites
+    SetPickQuery { text: str }
+    SetHelpQuery { text: str }
+    SetFavQuery { text: str }
+    ToggleFavorite { code: str, active: bool }
+    InsertToken { token: str }
     SetConvCat { index: u32 }
     SetConvFrom { index: u32 }
     SetConvTo { index: u32 }
@@ -93,6 +251,7 @@ priv fn mode_from_name(name: str) -> u32 {
     else if name == "financial" { 2u32 }
     else if name == "programming" { 3u32 }
     else if name == "conversion" { 4u32 }
+    else if name == "keyboard" { 5u32 }
     else { 0u32 }
 }
 
@@ -102,8 +261,34 @@ priv fn mode_to_name(mode: u32) -> str {
         2u32 => "financial"
         3u32 => "programming"
         4u32 => "conversion"
+        5u32 => "keyboard"
         _ => "basic"
     }
+}
+
+priv fn mode_width(mode: u32) -> i32 {
+    if mode == 0u32 || mode == 4u32 { 360i32 } else { 700i32 }
+}
+
+priv fn mode_title(lang: u32, mode: u32) -> str {
+    let key = match mode {
+        1u32 => "Advanced"
+        2u32 => "Financial"
+        3u32 => "Programming"
+        4u32 => "Conversion"
+        5u32 => "Keyboard"
+        _ => "Basic"
+    }
+    tr(lang, key)
+}
+
+priv fn mode_index_of_action(action: str) -> i32 {
+    let i: u64 = 0u64
+    while i < 6u64 {
+        if action == MODE_KEYS[i] { return i.to_i32() }
+        i += 1u64
+    }
+    -1i32
 }
 
 priv fn angle_from_name(name: str) -> u32 {
@@ -118,15 +303,61 @@ priv fn angle_to_name(angle: u32) -> str {
     }
 }
 
+priv fn angle_display_index(angle: u32) -> u32 {
+    if angle == 1u32 { 0u32 } else if angle == 0u32 { 1u32 } else { 2u32 }
+}
+
+priv fn angle_from_display_index(index: u32) -> u32 {
+    if index == 0u32 { 1u32 } else if index == 1u32 { 0u32 } else { 2u32 }
+}
+
 priv fn format_from_name(name: str) -> u32 {
-    if name == "fixed" { 1u32 } else if name == "scientific" { 2u32 } else { 0u32 }
+    if name == "fixed" { 1u32 }
+    else if name == "scientific" { 2u32 }
+    else if name == "engineering" { 3u32 }
+    else { 0u32 }
 }
 
 priv fn format_to_name(fmt: u32) -> str {
     match fmt {
         1u32 => "fixed"
         2u32 => "scientific"
+        3u32 => "engineering"
         _ => "automatic"
+    }
+}
+
+priv fn format_index_of_action(action: str) -> i32 {
+    let i: u64 = 0u64
+    while i < 4u64 {
+        if action == "format-${FORMAT_KEYS[i]}" { return i.to_i32() }
+        i += 1u64
+    }
+    -1i32
+}
+
+priv fn scheme_from_name(name: str) -> u32 {
+    if name == "light" { 1u32 } else if name == "dark" { 2u32 } else { 0u32 }
+}
+
+priv fn scheme_to_name(idx: u32) -> str {
+    if idx == 1u32 { "light" } else if idx == 2u32 { "dark" } else { "default" }
+}
+
+priv fn refresh_from_name(name: str) -> u32 {
+    let l = lower_ascii(name)
+    if l == "never" { 0u32 }
+    else if l == "daily" { 1u32 }
+    else if l == "monthly" { 3u32 }
+    else { 2u32 }
+}
+
+priv fn refresh_to_name(idx: u32) -> str {
+    match idx {
+        0u32 => "Never"
+        1u32 => "Daily"
+        3u32 => "Monthly"
+        _ => "Weekly"
     }
 }
 
@@ -148,8 +379,15 @@ priv fn word_for_index(index: u32) -> u32 {
     }
 }
 
+priv fn sync_env(mut s: State) {
+    s.env.math_fixes = s.math_fixes
+    s.env.random_bit_flips = s.random_bit_flips
+    s.env.bit_flip_percent = s.bit_flip_percent
+}
+
 priv fn refresh_pad(mut s: State) {
-    s.pad_rows = keypad(s.mode, s.inverse, s.base, s.conv_cat, "conv", s.lang)
+    let slot = category_slot(s.conv_cat)
+    s.pad_rows = keypad(s.mode, s.inverse, s.base, s.conv_cat, slot, s.lang)
 }
 
 priv fn set_conv_category(mut s: State, cat: u32) {
@@ -157,6 +395,23 @@ priv fn set_conv_category(mut s: State, cat: u32) {
     let pair = category_defaults(cat)
     s.conv_from = pair.0
     s.conv_to = pair.1
+}
+
+priv fn detect_lang() -> u32 needs { std.sys.Env } {
+    let v = std.sys.Env.var_non_empty("RADIX_LANG")
+    if v is .Some(code) { return lang_from_code(code) }
+    let l = std.sys.Env.var_non_empty("LANGUAGE")
+    if l is .Some(list) {
+        let first = list.split(":")[0u64].clone()
+        if !first.is_empty() { return lang_from_code(first) }
+    }
+    let a = std.sys.Env.var_non_empty("LC_ALL")
+    if a is .Some(code) { return lang_from_code(code) }
+    let m = std.sys.Env.var_non_empty("LC_MESSAGES")
+    if m is .Some(code) { return lang_from_code(code) }
+    let g = std.sys.Env.var_non_empty("LANG")
+    if g is .Some(code) { return lang_from_code(code) }
+    0u32
 }
 
 pub fn State.init() -> State needs { std.sys.Fs, std.sys.Env } {
@@ -182,6 +437,16 @@ pub fn State.init() -> State needs { std.sys.Fs, std.sys.Env } {
         st.conv_to = saved.conv_units[1u64].clone()
     }
     st.history = saved.history.clone()
+    st.color_scheme = scheme_from_name(saved.color_scheme)
+    st.math_fixes = saved.math_fixes
+    st.random_bit_flips = saved.random_bit_flips
+    st.bit_flip_percent = saved.bit_flip_percent
+    st.refresh_interval = refresh_from_name(saved.refresh_interval)
+    if saved.currency_display == "code" { st.currency_display = 1u32 } else { st.currency_display = 0u32 }
+    if saved.currency_show == "favorites" { st.currency_show = 1u32 } else { st.currency_show = 0u32 }
+    st.favorites = saved.favorites.clone()
+    st.lang = detect_lang()
+    sync_env(mut st)
     refresh_pad(mut st)
     st
 }
@@ -192,6 +457,7 @@ priv fn persist_state(s: State) needs { std.sys.Fs, std.sys.Env } {
         history: s.history.clone(),
         conv_cat: s.conv_cat,
         conv_units: [s.conv_from.clone(), s.conv_to.clone()],
+        color_scheme: scheme_to_name(s.color_scheme),
         decimals: s.decimals,
         trailing_zeroes: s.trailing,
         group_digits: s.group,
@@ -204,6 +470,13 @@ priv fn persist_state(s: State) needs { std.sys.Fs, std.sys.Env } {
             8u32 => "oct"
             _ => "dec"
         },
+        math_fixes: s.math_fixes,
+        random_bit_flips: s.random_bit_flips,
+        bit_flip_percent: s.bit_flip_percent,
+        refresh_interval: refresh_to_name(s.refresh_interval),
+        currency_display: if s.currency_display == 1u32 { "code" } else { "name" },
+        currency_show: if s.currency_show == 1u32 { "favorites" } else { "all" },
+        favorites: s.favorites.clone(),
     }
     let _ = save_state(saved)
 }
@@ -216,6 +489,7 @@ priv fn display_value(h: i64, s: State) -> str needs { Num } {
 priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
     let expr = s.entry.trim()
     if expr.is_empty() { return }
+    sync_env(mut s)
     s.env.angle = s.angle
     s.env.word_bits = s.word_bits
     s.env.base = if s.mode == 3u32 { s.base } else { 10u32 }
@@ -227,7 +501,7 @@ priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
     }
     s.env = ev.env
     let out = if s.mode == 4u32 {
-        convert(s.conv_cat, s.conv_from, s.conv_to, to_double(ev.val), s.decimals, s.trailing, s.group, [])
+        convert(s.conv_cat, s.conv_from.clone(), s.conv_to.clone(), to_double(ev.val), s.decimals, s.trailing, s.group, [])
     } else {
         display_value(ev.val, s)
     }
@@ -237,6 +511,33 @@ priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
         let _ = try { s.history.pop()? } catch { std.NotFound { .. } => ("", "") }
     }
     persist_state(s)
+}
+
+priv fn update_conversion(mut s: State) needs { Num } {
+    let expr = s.entry.trim()
+    if expr.is_empty() {
+        s.conv_result = ""
+        return
+    }
+    sync_env(mut s)
+    s.env.angle = s.angle
+    s.env.word_bits = s.word_bits
+    let env_copy = s.env.clone()
+    let ev = evaluate(expr.clone(), env_copy)
+    if !ev.ok {
+        s.conv_result = "Error"
+        return
+    }
+    s.conv_result = convert(
+        s.conv_cat,
+        s.conv_from.clone(),
+        s.conv_to.clone(),
+        to_double(ev.val),
+        s.decimals,
+        s.trailing,
+        s.group,
+        [],
+    )
 }
 
 fn open_formula(mut s: State, id: str) {
@@ -265,13 +566,16 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
     needs { std.sys.Fs, std.sys.Env, Num } {
     if action == "equals" {
         compute(mut s)
-    } else if action == "clear" {
+    } else if action == "clear" || action == "conv_clear" {
         s.entry = ""
         s.result = ""
         s.status = ""
+        s.conv_result = ""
+        if s.mode == 4u32 { update_conversion(mut s) }
     } else if action == "back" || action == "conv_bs" {
         let n = s.entry.len()
         if n > 0u64 { s.entry = s.entry[0u64..n - 1u64].clone() }
+        if s.mode == 4u32 { update_conversion(mut s) }
     } else if action == "inverse" {
         s.inverse = !s.inverse
         refresh_pad(mut s)
@@ -286,13 +590,27 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
         persist_state(s)
     } else if action == "super" {
         s.entry.push("^")
+        if s.mode == 4u32 { update_conversion(mut s) }
     } else if action == "sub" {
         s.entry.push("_")
+        if s.mode == 4u32 { update_conversion(mut s) }
     } else if action == "conv_swap" {
         let tmp = s.conv_from.clone()
         s.conv_from = s.conv_to.clone()
         s.conv_to = tmp
+        if s.mode == 4u32 { update_conversion(mut s) }
         persist_state(s)
+    } else if action == "conv_slot" {
+        if s.mode == 4u32 && s.conv_cat == 12u32 {
+            if s.entry.starts_with("−") {
+                s.entry = s.entry[3u64..s.entry.len()].clone()
+            } else if s.entry.starts_with("-") {
+                s.entry = s.entry[1u64..s.entry.len()].clone()
+            } else {
+                s.entry = "−${s.entry.clone()}"
+            }
+            update_conversion(mut s)
+        }
     } else if action == "charcode" {
         open_charcode(mut s)
     } else if action.starts_with("formula:") {
@@ -300,18 +618,303 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
     } else if action == "currency_conv" {
         s.mode = 4u32
         s.inverse = false
-        set_conv_category(mut s, 12u32)
+        set_conv_category(mut s, 2u32)
         refresh_pad(mut s)
+        update_conversion(mut s)
         persist_state(s)
-    } else if action == "vars" || action == "fx" || action == "factor" {
+    } else if action == "fx" {
+        s.dialog_kind = 6u32
+        s.pick_query = ""
+    } else if action == "vars" {
+        s.dialog_kind = 7u32
+        s.pick_query = ""
+    } else if action == "factor" {
         cmds.toast("${action} is not available in this beta", 2u32)
     }
 }
 
-pub fn draw(s: State, mut v: adw.app.View<Msg>) {
-    if s.dialog_kind == 1u32 {
-        v.toolbar_view("formula_tv", s.dialog_title.clone(), tr(s.lang, "Financial")) { mut v =>
-            v.header_button_start("formula_back", "go-previous-symbolic", tr(s.lang, "Cancel"), .DialogCancel)
+priv fn primary_menu(s: State) -> Vec<adw.app.MenuItem> {
+    let items: Vec<adw.app.MenuItem> = []
+    items.push(adw.app.MenuItem {
+        label: tr(s.lang, "New Window"),
+        action: "new-window",
+        accel: "<Control>n",
+    })
+    if s.mode != 4u32 {
+        items.push(adw.app.MenuItem {
+            label: tr(s.lang, "Clear History"),
+            action: "clear-history",
+            accel: "<Control>Escape",
+        })
+    }
+    let fi: u64 = 0u64
+    while fi < 4u64 {
+        items.push(adw.app.MenuItem {
+            label: tr(s.lang, FORMAT_NAMES[fi].clone()),
+            action: "format-${FORMAT_KEYS[fi]}",
+            accel: "",
+        })
+        fi += 1u64
+    }
+    items.push(adw.app.MenuItem {
+        label: tr(s.lang, "Preferences"),
+        action: "preferences",
+        accel: "<Control>comma",
+    })
+    items.push(adw.app.MenuItem {
+        label: tr(s.lang, "Keyboard Shortcuts"),
+        action: "shortcuts",
+        accel: "<Control>question",
+    })
+    items.push(adw.app.MenuItem {
+        label: tr(s.lang, "Help"),
+        action: "help",
+        accel: "F1",
+    })
+    items.push(adw.app.MenuItem {
+        label: tr(s.lang, "About Calculator"),
+        action: "about",
+        accel: "",
+    })
+    items
+}
+
+priv fn pad_button_width(mode: u32, btn: PadBtn) -> i32 {
+    if mode == 2u32 {
+        if btn.css.contains("wide") { return 221i32 }
+        if btn.action.starts_with("formula:") { return 109i32 }
+        return 0i32
+    }
+    if mode == 3u32 {
+        if btn.action == "base" || btn.action == "word" { return 130i32 }
+        let l = btn.label.clone()
+        if btn.css.contains("digit") && l != "0" {
+            return 36i32
+        }
+        return 64i32
+    }
+    0i32
+}
+
+priv fn pad_btn(btn: PadBtn, key: str, mode: u32, w_override: i32, h_override: i32, mut v: adw.app.View<Msg>) {
+    let label = btn.label.clone()
+    let action = btn.action.clone()
+    let btn_css = btn.css.clone()
+    let tip = btn.tip.clone()
+    let token = btn.token.clone()
+    let onclick: Msg = if action.is_empty() {
+        Msg.Key { token: token.clone() }
+    } else {
+        Msg.Action { action: action.clone() }
+    }
+    let w = if w_override > 0i32 { w_override } else { pad_button_width(mode, btn.clone()) }
+    let bh = if mode == 3u32 { 53i32 } else { 44i32 }
+    let h = if h_override > 0i32 { h_override } else { bh }
+    v.button(key, label.clone(), move onclick)
+    v.css("radix-btn")
+    if btn_css.contains("equals") { v.css("equals") }
+    if btn_css.contains("digit") { v.css("digit") }
+    if btn_css.contains("inverse-toggle") { v.css("inverse-toggle") }
+    if btn_css.contains("formula") { v.css("formula") }
+    if btn_css.contains("wide") { v.css("wide") }
+    if !tip.is_empty() { v.tooltip(tip) }
+    if label.is_empty() && action == "conv_slot" {
+        v.sensitive(false)
+        v.css("empty-slot")
+    }
+    v.size_request(if w > 0i32 { w } else { -1i32 }, h)
+    if w > 0i32 { v.hexpand(false) } else { v.hexpand(true) }
+}
+
+priv fn draw_pad_row(items: Vec<PadBtn>, count: u64, row_label: str, mode: u32, mut v: adw.app.View<Msg>) {
+    v.hbox("pad_sub_${row_label}", 4i32) { mut v =>
+        let c: u64 = 0u64
+        while c < count {
+            pad_btn(items[c].clone(), "kp_${row_label}_${c}", mode, 0i32, 0i32, mut v)
+            c += 1u64
+        }
+    }
+    v.hexpand(true)
+}
+
+priv fn draw_pad(s: State, mut v: adw.app.View<Msg>) {
+    let nrows = s.pad_rows.len()
+    let span = false
+    if nrows >= 2u64 && s.mode != 4u32 {
+        let r1 = nrows - 2u64
+        let r2 = nrows - 1u64
+        let c1 = s.pad_rows[r1].items.len()
+        if c1 > 0u64 {
+            let last = s.pad_rows[r1].items[c1 - 1u64].clone()
+            if last.css.contains("equals") && !s.pad_rows[r2].items.is_empty() {
+                let r2n = s.pad_rows[r2].items.len()
+                let last2 = s.pad_rows[r2].items[r2n - 1u64].clone()
+                if !last2.css.contains("equals") { span = true }
+            }
+        }
+    }
+    let regular = if span { nrows - 2u64 } else { nrows }
+    v.vbox("pad_box", 4i32) { mut v =>
+        let r: u64 = 0u64
+        while r < regular {
+            let items = s.pad_rows[r].items.clone()
+            let cnt = items.len()
+            v.hbox("pad_row_${r}", 4i32) { mut v =>
+                let c: u64 = 0u64
+                while c < cnt {
+                    pad_btn(items[c].clone(), "kp_${r}_${c}", s.mode, 0i32, 0i32, mut v)
+                    c += 1u64
+                }
+            }
+            v.hexpand(true)
+            r += 1u64
+        }
+        if span {
+            let r1 = nrows - 2u64
+            let r2 = nrows - 1u64
+            let top = s.pad_rows[r1].items.clone()
+            let bot = s.pad_rows[r2].items.clone()
+            let c1 = top.len()
+            let eq = top[c1 - 1u64].clone()
+            let bh = if s.mode == 3u32 { 53i32 } else { 44i32 }
+            v.hbox("pad_row_${r1}", 4i32) { mut v =>
+                v.vbox("pad_lower_left", 4i32) { mut v =>
+                    draw_pad_row(top.clone(), c1 - 1u64, "${r1}", s.mode, mut v)
+                    draw_pad_row(bot.clone(), bot.len(), "${r2}", s.mode, mut v)
+                }
+                v.hexpand(true)
+                pad_btn(eq, "kp_${r1}_${c1 - 1u64}", s.mode, 64i32, bh * 2i32 + 4i32, mut v)
+            }
+            v.hexpand(true)
+        }
+    }
+    v.hexpand(true)
+}
+
+priv fn draw_history(s: State, mut v: adw.app.View<Msg>) {
+    let total = s.history.len()
+    if total == 0u64 { return }
+    let limit = if total > 6u64 { 6u64 } else { total }
+    let k: u64 = 0u64
+    while k < limit {
+        let idx = limit - 1u64 - k
+        let h = s.history[idx].clone()
+        v.hbox("hist_${idx}", 8i32) { mut v =>
+            v.label("hist_echo_${idx}", h.0.clone())
+            v.css("history-echo")
+            v.hexpand(true)
+            v.xalign(0.0f32)
+            v.wrap(true)
+            v.label("hist_eq_${idx}", "=")
+            v.css("history-eq")
+            v.xalign(0.5f32)
+            v.label("hist_res_${idx}", h.1.clone())
+            v.css("history-result")
+            v.hexpand(true)
+            v.xalign(1.0f32)
+        }
+        v.css("history-row")
+        k += 1u64
+    }
+}
+
+priv fn draw_calculator(s: State, mut v: adw.app.View<Msg>) {
+    v.vbox("display_card", 0i32) { mut v =>
+        v.vbox("display_spacer", 0i32) { _ => {} }
+        v.vexpand(true)
+        draw_history(s, mut v)
+        if !s.result.is_empty() {
+            v.label("result_lbl", s.result.clone())
+            v.css("result-text")
+            v.xalign(1.0f32)
+            v.wrap(true)
+        }
+        if !s.status.is_empty() {
+            v.label("status_lbl", s.status.clone())
+            v.css("status-line")
+            v.css("dim-label")
+            v.css("caption")
+            v.xalign(0.0f32)
+        }
+        v.hbox("entry_strip", 6i32) { mut v =>
+            v.label("entry_lbl", if s.entry.is_empty() { "0" } else { s.entry.clone() })
+            v.css("entry-text")
+            v.hexpand(true)
+            v.xalign(0.0f32)
+            v.wrap(true)
+            if s.mode != 5u32 {
+                v.icon_button("entry_back", "edit-clear-symbolic", tr(s.lang, "Backspace"), .Action { action: "back" })
+            }
+        }
+        v.css("entry-strip")
+    }
+    v.css("display-card")
+    if s.mode == 0u32 {
+        v.css("flush")
+        v.margins(0i32, 0i32, 0i32, 0i32)
+    } else {
+        v.margins(12i32, 0i32, 12i32, 12i32)
+    }
+    v.vexpand(true)
+    if s.mode != 5u32 {
+        draw_pad(s, mut v)
+        v.margins(12i32, 12i32, 12i32, 12i32)
+    }
+}
+
+priv fn draw_conversion(s: State, mut v: adw.app.View<Msg>) {
+    let cats: Vec<str> = []
+    let ci: u64 = 0u64
+    while ci < 14u64 {
+        cats.push(category_name(s.lang, ci.to_u32()))
+        ci += 1u64
+    }
+    let units = category_units(s.conv_cat)
+    let from_sel = unit_index(units.view_of(), s.conv_from.clone())
+    let to_sel = unit_index(units.view_of(), s.conv_to.clone())
+    v.vbox("conv_view", 8i32) { mut v =>
+        v.prefs { mut v =>
+            v.section(tr(s.lang, "Conversion"), "") { mut v =>
+                v.combo_row("cat_combo", tr(s.lang, "Category"), "", cats.view_of(), s.conv_cat,
+                    { index => .SetConvCat { index } })
+                v.combo_row("from_combo", tr(s.lang, "From"), "", units.view_of(), from_sel,
+                    { index => .SetConvFrom { index } })
+                v.combo_row("to_combo", tr(s.lang, "To"), "", units.view_of(), to_sel,
+                    { index => .SetConvTo { index } })
+            }
+        }
+        v.hexpand(true)
+        v.vexpand(true)
+        v.hbox("conv_values", 12i32) { mut v =>
+            v.vbox("conv_input_box", 2i32) { mut v =>
+                v.label("conv_input", if s.entry.is_empty() { "0" } else { s.entry.clone() })
+                v.css("conv-value")
+                v.xalign(0.0f32)
+                v.wrap(true)
+                v.caption(s.conv_from.clone())
+                v.xalign(0.0f32)
+            }
+            v.hexpand(true)
+            v.vbox("conv_result_box", 2i32) { mut v =>
+                v.label("conv_result", if s.conv_result.is_empty() { "0" } else { s.conv_result.clone() })
+                v.css("conv-value")
+                v.xalign(1.0f32)
+                v.wrap(true)
+                v.caption(s.conv_to.clone())
+                v.xalign(1.0f32)
+            }
+            v.hexpand(true)
+        }
+        draw_pad(s, mut v)
+    }
+    v.margins(12i32, 12i32, 12i32, 12i32)
+    v.vexpand(true)
+}
+
+priv fn draw_formula(s: State, mut v: adw.app.View<Msg>) {
+    v.toolbar_view("formula_tv", s.dialog_title.clone(), "") { mut v =>
+        v.header_button_start("formula_back", "go-previous-symbolic", tr(s.lang, "Cancel"), .DialogCancel)
+        v.clamp("formula_clamp", 420i32) { mut v =>
             v.prefs { mut v =>
                 v.section(s.dialog_title.clone(), s.dialog_desc.clone()) { mut v =>
                     let fi: u64 = 0u64
@@ -338,14 +941,15 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) {
                     }
                 }
             }
-            v.margin_all(10i32)
         }
-        return
     }
-    if s.dialog_kind == 2u32 {
-        let targets: [str; 1] = [tr(s.lang, "Unicode Code Point")]
-        v.toolbar_view("charcode_tv", tr(s.lang, "Insert Character Code"), tr(s.lang, "Programming")) { mut v =>
-            v.header_button_start("charcode_back", "go-previous-symbolic", tr(s.lang, "Cancel"), .DialogCancel)
+}
+
+priv fn draw_charcode(s: State, mut v: adw.app.View<Msg>) {
+    let targets: [str; 1] = [tr(s.lang, "Unicode Code Point")]
+    v.toolbar_view("charcode_tv", tr(s.lang, "Insert Character Code"), "") { mut v =>
+        v.header_button_start("charcode_back", "go-previous-symbolic", tr(s.lang, "Cancel"), .DialogCancel)
+        v.clamp("charcode_clamp", 420i32) { mut v =>
             v.prefs { mut v =>
                 v.section(tr(s.lang, "Insert Character Code"), "") { mut v =>
                     v.entry_row("char_input", tr(s.lang, "Character"), s.char_input.clone(),
@@ -368,134 +972,463 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) {
                     }
                 }
             }
-            v.margin_all(10i32)
         }
+    }
+}
+
+priv fn draw_prefs(s: State, mut v: adw.app.View<Msg>) {
+    let angle_items: Vec<str> = [tr(s.lang, ANGLE_DISPLAY_NAMES[0u64].clone()),
+        tr(s.lang, ANGLE_DISPLAY_NAMES[1u64].clone()),
+        tr(s.lang, ANGLE_DISPLAY_NAMES[2u64].clone())]
+    let refresh_items: Vec<str> = [tr(s.lang, REFRESH_NAMES[0u64].clone()),
+        tr(s.lang, REFRESH_NAMES[1u64].clone()),
+        tr(s.lang, REFRESH_NAMES[2u64].clone()),
+        tr(s.lang, REFRESH_NAMES[3u64].clone())]
+    let display_items: Vec<str> = [tr(s.lang, CURRENCY_DISPLAY_NAMES[0u64].clone()),
+        tr(s.lang, CURRENCY_DISPLAY_NAMES[1u64].clone())]
+    let show_items: Vec<str> = [tr(s.lang, CURRENCY_SHOW_NAMES[0u64].clone()),
+        tr(s.lang, CURRENCY_SHOW_NAMES[1u64].clone())]
+    let fixes_title = tr(s.lang, "Apply {} math fixes").replace("{}", "2026")
+    v.toolbar_view("prefs_tv", tr(s.lang, "Preferences"), "") { mut v =>
+        v.header_button_start("prefs_back", "go-previous-symbolic", tr(s.lang, "Back"), .CloseSettings)
+        v.prefs { mut v =>
+            v.section(tr(s.lang, "General"), "") { mut v =>
+                v.spin_row("decimals_spin", tr(s.lang, "Number of Decimals"), "",
+                    s.decimals.to_f64(), adw.app.Range { min: 0.0f64, max: 15.0f64, step: 1.0f64 },
+                    { value => .SetDecimals { value } })
+                v.switch_row("trailing_sw", tr(s.lang, "Trailing Zeroes"), "", s.trailing,
+                    { value => .SetTrailing { value } })
+                v.switch_row("group_sw", tr(s.lang, "Group Digits"), "", s.group,
+                    { value => .SetGroup { value } })
+                v.combo_row("angle_combo", tr(s.lang, "Angle Units"), "", angle_items.view_of(),
+                    angle_display_index(s.angle), { index => .SetAngle { index: angle_from_display_index(index) } })
+                v.combo_row("word_combo", tr(s.lang, "Word Size"), "", WORD_NAMES[..],
+                    word_index(s.word_bits), { index => .SetWord { index } })
+                v.switch_row("mathfixes_sw", fixes_title, "", s.math_fixes,
+                    { value => .SetMathFixes { value } })
+                v.switch_row("bitflips_sw", tr(s.lang, "Apply random bit flips"), "", s.random_bit_flips,
+                    { value => .SetBitFlips { value } })
+                v.spin_row("bitflip_spin", tr(s.lang, "Bit Flip Frequency"),
+                    tr(s.lang, "Chance per evaluation"), s.bit_flip_percent.to_f64(),
+                    adw.app.Range { min: 0.0f64, max: 100.0f64, step: 1.0f64 },
+                    { value => .SetBitFlipPct { value } })
+                if !s.random_bit_flips { v.sensitive(false) }
+            }
+            v.section(tr(s.lang, "Currency Conversion"), "") { mut v =>
+                v.combo_row("refresh_combo", tr(s.lang, "Exchange Rate Refresh Interval"), "",
+                    refresh_items.view_of(), s.refresh_interval, { index => .SetRefresh { index } })
+                v.combo_row("display_combo", tr(s.lang, "Currency Display"), "",
+                    display_items.view_of(), s.currency_display, { index => .SetCurrencyDisplay { index } })
+                v.combo_row("show_combo", tr(s.lang, "Show Currencies in Auto-Completion List"), "",
+                    show_items.view_of(), s.currency_show, { index => .SetCurrencyShow { index } })
+                v.action_row("favorites_row", tr(s.lang, "Favorite Currencies"), "", .OpenFavorites)
+            }
+        }
+    }
+}
+
+priv fn str_less(a: str, b: str) -> bool {
+    let la = lower_ascii(a)
+    let lb = lower_ascii(b)
+    let n = if la.len() < lb.len() { la.len() } else { lb.len() }
+    let i: u64 = 0u64
+    while i < n {
+        let ca = la.byte(i)
+        let cb = lb.byte(i)
+        if ca != cb { return ca < cb }
+        i += 1u64
+    }
+    la.len() < lb.len()
+}
+
+priv fn in_favs(favs: Vec<str>, code: str) -> bool {
+    let i: u64 = 0u64
+    while i < favs.len() {
+        if favs[i] == code { return true }
+        i += 1u64
+    }
+    false
+}
+
+priv fn draw_favorites(s: State, mut v: adw.app.View<Msg>) {
+    let cs = currencies()
+    let n = cs.len()
+    let used: Vec<bool> = []
+    let ui: u64 = 0u64
+    while ui < n {
+        used.push(false)
+        ui += 1u64
+    }
+    let order: Vec<u64> = []
+    let pass: u64 = 0u64
+    while pass < n {
+        let best: u64 = n
+        let i: u64 = 0u64
+        while i < n {
+            if !used[i] {
+                if best == n || str_less(cs[i].1.clone(), cs[best].1.clone()) { best = i }
+            }
+            i += 1u64
+        }
+        if best < n {
+            used[best] = true
+            order.push(best)
+        }
+        pass += 1u64
+    }
+    let q = lower_ascii(s.fav_query.trim())
+    let favs = s.favorites.clone()
+    v.toolbar_view("fav_tv", tr(s.lang, "Favorite Currencies"), "") { mut v =>
+        v.header_button_start("fav_back", "go-previous-symbolic", tr(s.lang, "Back"), .DialogCancel)
+        v.vbox("fav_body", 6i32) { mut v =>
+            v.search_entry("fav_search", tr(s.lang, "Search currencies"), s.fav_query.clone(),
+                { text => .SetFavQuery { text: text.clone() } })
+            v.scroll("fav_scroll") { mut v =>
+                v.prefs { mut v =>
+                    v.section("", "") { mut v =>
+                        let oi: u64 = 0u64
+                        while oi < order.len() {
+                            let ci = order[oi]
+                            let name = cs[ci].1.clone()
+                            let code = cs[ci].0.clone()
+                            let hay = lower_ascii("${name} ${code}")
+                            if q.is_empty() || hay.contains(q.clone()) {
+                                let active = in_favs(favs.clone(), code.clone())
+                                let name_c = name.clone()
+                                let code_c = code.clone()
+                                v.switch_row("fav_${code}", name_c, code, active,
+                                    { value => .ToggleFavorite { code: code_c.clone(), active: value } })
+                            }
+                            oi += 1u64
+                        }
+                    }
+                }
+            }
+            v.vexpand(true)
+        }
+    }
+}
+
+priv fn draw_about(s: State, mut v: adw.app.View<Msg>) {
+    v.toolbar_view("about_tv", tr(s.lang, "About Calculator"), "") { mut v =>
+        v.header_button_start("about_back", "go-previous-symbolic", tr(s.lang, "Back"), .DialogCancel)
+        v.vbox("about_body", 10i32) { mut v =>
+            v.image("about_icon", "io.github.hakergeniusz.Radix", 96)
+            v.align(.Center, .Fill)
+            v.label("about_name", "Radix")
+            v.css("about-name")
+            v.xalign(0.5f32)
+            v.label("about_version", APP_VERSION)
+            v.css("caption")
+            v.css("dim-label")
+            v.xalign(0.5f32)
+            v.label("about_developer", "hakergeniusz")
+            v.css("dim-label")
+            v.xalign(0.5f32)
+            v.prefs { mut v =>
+                v.section(tr(s.lang, "Links"), "") { mut v =>
+                    v.info_row("about_website", adw.app.InfoOptions {
+                        title: "Website",
+                        subtitle: "github.com/hakergeniusz/radix",
+                        value: "↗",
+                    })
+                    v.info_row("about_issue", adw.app.InfoOptions {
+                        title: tr(s.lang, "Report an Issue"),
+                        subtitle: "github.com/hakergeniusz/radix/issues",
+                        value: "↗",
+                    })
+                }
+                v.section("", "") { mut v =>
+                    v.info_row("about_credits", adw.app.InfoOptions {
+                        title: tr(s.lang, "Credits"),
+                        value: "hakergeniusz",
+                    })
+                    v.info_row("about_license", adw.app.InfoOptions {
+                        title: tr(s.lang, "Legal"),
+                        value: "MIT License",
+                    })
+                    v.info_row("about_copyright", adw.app.InfoOptions {
+                        title: "Copyright",
+                        value: "© 2026 The Radix Authors",
+                    })
+                }
+            }
+        }
+        v.margins(24i32, 24i32, 24i32, 24i32)
+    }
+}
+
+priv fn draw_shortcuts(s: State, mut v: adw.app.View<Msg>) {
+    let g_t: [str; 8] = ["Open a New Window", "Close Current Window", "Quit the Application",
+        "Show Help", "Open Menu", "Show Preferences", "Keyboard Shortcuts", "Clear History"]
+    let g_a: [str; 8] = ["Ctrl+N", "Ctrl+W", "Ctrl+Q", "F1", "F10", "Ctrl+,", "Ctrl+?", "Ctrl+Escape"]
+    let m_t: [str; 7] = ["Switch to Basic Mode", "Switch to Advanced Mode", "Switch to Financial Mode",
+        "Switch to Programming Mode", "Switch to Keyboard Mode", "Switch to Keyboard Mode (alt.)",
+        "Switch to Conversion Mode"]
+    let m_a: [str; 7] = ["Ctrl+Alt+B", "Ctrl+Alt+A", "Ctrl+Alt+F", "Ctrl+Alt+P",
+        "Ctrl+Alt+K", "Ctrl+Alt+T", "Ctrl+Alt+C"]
+    let p_t: [str; 4] = ["Switch to Binary", "Switch to Octal", "Switch to Decimal", "Switch to Hexadecimal"]
+    let p_a: [str; 4] = ["Ctrl+B", "Ctrl+O", "Ctrl+D", "Ctrl+H"]
+    let k_t: [str; 14] = ["Multiply (×)", "Divide (÷)", "Square (x²)", "Square Root (√)",
+        "Inverse (x⁻¹)", "Pi (π)", "Tau (τ)", "Degree (°)", "Floor (⌊⌋)", "Ceiling (⌈⌉)",
+        "Enter Numbers in Scientific Format", "Enter Subscript Numbers",
+        "Enter Superscript Numbers", "Enter Superscript Minus Sign"]
+    let k_a: [str; 14] = ["*", "/", "Ctrl+2", "Ctrl+R", "Ctrl+I", "Ctrl+P", "Ctrl+T",
+        "Ctrl+'", "Alt+[ then ]", "Ctrl+[ then ]", "Ctrl+E", "Alt+0–9",
+        "Ctrl+0–9", "Ctrl+−"]
+    let e_t: [str; 8] = ["Copy", "Paste", "Undo", "Redo", "Previous Equation",
+        "Next Equation", "Clear Display", "Factorize"]
+    let e_a: [str; 8] = ["Ctrl+C", "Ctrl+V", "Ctrl+Z", "Ctrl+Shift+Z",
+        "Alt+←", "Alt+→", "Escape", "Ctrl+F"]
+    v.toolbar_view("shortcuts_tv", tr(s.lang, "Keyboard Shortcuts"), "") { mut v =>
+        v.header_button_start("shortcuts_back", "go-previous-symbolic", tr(s.lang, "Back"), .DialogCancel)
+        v.prefs { mut v =>
+            v.section(tr(s.lang, "General"), "") { mut v =>
+                let i: u64 = 0u64
+                while i < 8u64 {
+                    v.info_row("sc_gen_${i}", adw.app.InfoOptions {
+                        title: tr(s.lang, g_t[i].clone()),
+                        value: g_a[i].clone(),
+                    })
+                    i += 1u64
+                }
+            }
+            v.section(tr(s.lang, "Switching Modes"), "") { mut v =>
+                let i: u64 = 0u64
+                while i < 7u64 {
+                    v.info_row("sc_mode_${i}", adw.app.InfoOptions {
+                        title: tr(s.lang, m_t[i].clone()),
+                        value: m_a[i].clone(),
+                    })
+                    i += 1u64
+                }
+            }
+            v.section(tr(s.lang, "Programming Mode"), "") { mut v =>
+                let i: u64 = 0u64
+                while i < 4u64 {
+                    v.info_row("sc_prog_${i}", adw.app.InfoOptions {
+                        title: tr(s.lang, p_t[i].clone()),
+                        value: p_a[i].clone(),
+                    })
+                    i += 1u64
+                }
+            }
+            v.section(tr(s.lang, "Keyboard Entry"), "") { mut v =>
+                let i: u64 = 0u64
+                while i < 14u64 {
+                    v.info_row("sc_key_${i}", adw.app.InfoOptions {
+                        title: tr(s.lang, k_t[i].clone()),
+                        value: k_a[i].clone(),
+                    })
+                    i += 1u64
+                }
+            }
+            v.section(tr(s.lang, "Equation"), "") { mut v =>
+                let i: u64 = 0u64
+                while i < 8u64 {
+                    v.info_row("sc_eq_${i}", adw.app.InfoOptions {
+                        title: tr(s.lang, e_t[i].clone()),
+                        value: e_a[i].clone(),
+                    })
+                    i += 1u64
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_help(s: State, mut v: adw.app.View<Msg>) {
+    let ui_topics: [str; 4] = ["Using the History View", "Using the Mouse",
+        "Using the Keyboard", "Superscript and Subscript"]
+    let eq_topics: [str; 12] = ["Basic Equations", "Absolute Values", "Bitwise Operations",
+        "Factorials", "Factorization", "Percentages", "Powers and Roots", "Rounding",
+        "Logarithms", "Modulus Division", "Trigonometry", "Variables and Constants"]
+    let q = lower_ascii(s.help_query.trim())
+    v.toolbar_view("help_tv", tr(s.lang, "Radix Help"), "") { mut v =>
+        v.header_button_start("help_back", "go-previous-symbolic", tr(s.lang, "Back"), .DialogCancel)
+        v.vbox("help_body", 8i32) { mut v =>
+            v.search_entry("help_search", tr(s.lang, "Search"), s.help_query.clone(),
+                { text => .SetHelpQuery { text: text.clone() } })
+            v.scroll("help_scroll") { mut v =>
+                v.vbox("help_list", 4i32) { mut v =>
+                    v.label("help_ui_header", tr(s.lang, "User Interface"))
+                    v.css("heading")
+                    v.css("help-header")
+                    v.xalign(0.0f32)
+                    let i: u64 = 0u64
+                    while i < 4u64 {
+                        let topic = ui_topics[i].clone()
+                        if q.is_empty() || lower_ascii(topic.clone()).contains(q.clone()) {
+                            v.label("help_ui_${i}", tr(s.lang, topic))
+                            v.css("help-topic")
+                            v.xalign(0.0f32)
+                        }
+                        i += 1u64
+                    }
+                    v.label("help_eq_header", tr(s.lang, "Equations"))
+                    v.css("heading")
+                    v.css("help-header")
+                    v.xalign(0.0f32)
+                    let j: u64 = 0u64
+                    while j < 12u64 {
+                        let topic = eq_topics[j].clone()
+                        if q.is_empty() || lower_ascii(topic.clone()).contains(q.clone()) {
+                            v.label("help_eq_${j}", tr(s.lang, topic))
+                            v.css("help-topic")
+                            v.xalign(0.0f32)
+                        }
+                        j += 1u64
+                    }
+                }
+            }
+            v.vexpand(true)
+        }
+        v.margins(12i32, 12i32, 12i32, 12i32)
+    }
+}
+
+priv fn draw_fx(s: State, mut v: adw.app.View<Msg>) {
+    let items = function_catalog()
+    let q = lower_ascii(s.pick_query.trim())
+    v.toolbar_view("fx_tv", tr(s.lang, "Functions"), "") { mut v =>
+        v.header_button_start("fx_back", "go-previous-symbolic", tr(s.lang, "Back"), .DialogCancel)
+        v.vbox("fx_body", 6i32) { mut v =>
+            v.search_entry("fx_search", tr(s.lang, "Function name"), s.pick_query.clone(),
+                { text => .SetPickQuery { text: text.clone() } })
+            v.scroll("fx_scroll") { mut v =>
+                v.vbox("fx_list", 2i32) { mut v =>
+                    let last_cat = ""
+                    let i: u64 = 0u64
+                    while i < items.len() {
+                        let cat = items[i].0.clone()
+                        let label = items[i].1.clone()
+                        let token = items[i].2.clone()
+                        let match_cat = lower_ascii(cat.clone()).contains(q.clone())
+                        let match_label = lower_ascii(label.clone()).contains(q.clone())
+                        if q.is_empty() || match_cat || match_label {
+                            if cat != last_cat {
+                                v.label("fx_cat_${i}", cat.clone())
+                                v.css("fx-category")
+                                v.css("dim-label")
+                                v.xalign(0.0f32)
+                                last_cat = cat.clone()
+                            }
+                            v.button("fx_${i}", label.clone(), .InsertToken { token: token.clone() })
+                            v.css("flat")
+                            v.css("fx-row")
+                            v.hexpand(true)
+                        }
+                        i += 1u64
+                    }
+                }
+            }
+            v.vexpand(true)
+        }
+        v.margins(12i32, 12i32, 12i32, 12i32)
+    }
+}
+
+priv fn draw_vars(s: State, mut v: adw.app.View<Msg>) {
+    let names: [str; 12] = ["Euler's Number", "Pi", "Tau", "Imaginary Unit",
+        "Planck's Constant", "Boltzmann Constant", "Molar Gas Constant",
+        "Gravitational Constant", "Earth Acceleration", "Speed of Light",
+        "Elementary Charge", "Avogadro's Number"]
+    let glyphs: [str; 12] = ["e", "π", "τ", "i", "h", "k", "R", "G", "g", "c", "q", "NA"]
+    let q = lower_ascii(s.pick_query.trim())
+    v.toolbar_view("vars_tv", tr(s.lang, "Variables and Constants"), "") { mut v =>
+        v.header_button_start("vars_back", "go-previous-symbolic", tr(s.lang, "Back"), .DialogCancel)
+        v.vbox("vars_body", 6i32) { mut v =>
+            v.search_entry("vars_search", tr(s.lang, "Search"), s.pick_query.clone(),
+                { text => .SetPickQuery { text: text.clone() } })
+            v.scroll("vars_scroll") { mut v =>
+                v.vbox("vars_list", 2i32) { mut v =>
+                    let i: u64 = 0u64
+                    while i < 12u64 {
+                        let nm = names[i].clone()
+                        let gl = glyphs[i].clone()
+                        let hay = lower_ascii("${nm} ${gl}")
+                        if q.is_empty() || hay.contains(q.clone()) {
+                            let nm_c = nm.clone()
+                            let gl_c = gl.clone()
+                            v.button("var_${i}", "${nm}   ${gl}", .InsertToken { token: gl_c.clone() })
+                            v.css("flat")
+                            v.css("fx-row")
+                            v.hexpand(true)
+                        }
+                        i += 1u64
+                    }
+                }
+            }
+            v.vexpand(true)
+        }
+        v.margins(12i32, 12i32, 12i32, 12i32)
+    }
+}
+
+pub fn draw(s: State, mut v: adw.app.View<Msg>) {
+    if s.dialog_kind == 1u32 {
+        draw_formula(s, mut v)
+        return
+    }
+    if s.dialog_kind == 2u32 {
+        draw_charcode(s, mut v)
+        return
+    }
+    if s.dialog_kind == 8u32 {
+        draw_favorites(s, mut v)
         return
     }
     if s.settings_open {
-        let units = category_units(s.conv_cat)
-        let from_sel = unit_index(units.view_of(), s.conv_from)
-        let to_sel = unit_index(units.view_of(), s.conv_to)
-        v.toolbar_view("prefs_tv", "Preferences", "Radix") { mut v =>
-            v.header_button_start("prefs_back", "go-previous-symbolic", "Back", .CloseSettings)
-            v.prefs { mut v =>
-                v.section("Appearance", "") { mut v =>
-                    v.combo_row("scheme_combo", "Color scheme", "", SCHEME_NAMES[..], s.color_scheme,
-                        { index => .SetScheme { index } })
-                }
-                v.section("Number Format", "") { mut v =>
-                    v.combo_row("format_combo", "Result format", "", FORMAT_NAMES[..], s.format_id,
-                        { index => .SetFormat { index } })
-                    v.spin_row("decimals_spin", "Number of decimals", "",
-                        s.decimals.to_f64(), adw.app.Range { min: 0.0f64, max: 15.0f64, step: 1.0f64 },
-                        { value => .SetDecimals { value } })
-                    v.switch_row("trailing_sw", "Show trailing zeroes", "", s.trailing,
-                        { value => .SetTrailing { value } })
-                    v.switch_row("group_sw", "Group digits", "", s.group,
-                        { value => .SetGroup { value } })
-                }
-                v.section("Calculation", "") { mut v =>
-                    v.combo_row("angle_combo", "Angle unit", "", ANGLE_NAMES[..], s.angle,
-                        { index => .SetAngle { index } })
-                    v.combo_row("word_combo", "Word size", "", WORD_NAMES[..], word_index(s.word_bits),
-                        { index => .SetWord { index } })
-                    v.combo_row("base_combo", "Number base (Programming)", "", BASE_NAMES[..], base_index_of(s.base),
-                        { index => .SetBase { index } })
-                }
-                v.section("Conversion", "") { mut v =>
-                    let cats: Vec<str> = []
-                    let ci: u64 = 0u64
-                    while ci < 14u64 {
-                        cats.push(category_name(s.lang, ci.to_u32()))
-                        ci += 1u64
-                    }
-                    v.combo_row("cat_combo", "Category", "", cats.view_of(), s.conv_cat,
-                        { index => .SetConvCat { index } })
-                    if !units.is_empty() {
-                        v.combo_row("from_combo", "From", "", units.view_of(), from_sel,
-                            { index => .SetConvFrom { index } })
-                        v.combo_row("to_combo", "To", "", units.view_of(), to_sel,
-                            { index => .SetConvTo { index } })
-                    }
-                }
-                v.caption("Radix 51.0.0-beta • Blood")
-            }
-        }
+        draw_prefs(s, mut v)
+        return
+    }
+    if s.dialog_kind == 3u32 {
+        draw_about(s, mut v)
+        return
+    }
+    if s.dialog_kind == 4u32 {
+        draw_shortcuts(s, mut v)
+        return
+    }
+    if s.dialog_kind == 5u32 {
+        draw_help(s, mut v)
+        return
+    }
+    if s.dialog_kind == 6u32 {
+        draw_fx(s, mut v)
+        return
+    }
+    if s.dialog_kind == 7u32 {
+        draw_vars(s, mut v)
         return
     }
 
-    v.toolbar_view("calc_tv", "Radix", MODE_NAMES[s.mode.to_u64()]) { mut v =>
-        v.header_button_start("settings_btn", "emblem-system-symbolic", "Preferences", .OpenSettings)
-        v.vbox("calc_body", 6i32) { mut v =>
-            v.hbox("mode_row", 4i32) { mut v =>
-                let mi: u64 = 0u64
-                while mi < 5u64 {
-                    let mode = mi.to_u32()
-                    v.toggle_button("mode_${mi}", MODE_BUTTONS[mi], s.mode == mode,
-                        { _ => .SetMode { mode } })
-                    v.hexpand(true)
-                    mi += 1u64
-                }
+    let title = mode_title(s.lang, s.mode)
+    v.toolbar_view("calc_tv", title.clone(), "") { mut v =>
+        v.header_end { mut v =>
+            let mode_items: Vec<adw.app.MenuItem> = []
+            let mi: u64 = 0u64
+            while mi < 6u64 {
+                mode_items.push(adw.app.MenuItem {
+                    label: mode_title(s.lang, mi.to_u32()),
+                    action: MODE_KEYS[mi].clone(),
+                    accel: MODE_ACCELS[mi].clone(),
+                })
+                mi += 1u64
             }
-            v.label("entry_lbl", if s.entry.is_empty() { "0" } else { s.entry.clone() })
-            v.css("title-1")
-            v.xalign(1.0f32)
-            v.wrap(true)
-            v.selectable(true)
-            v.label("result_lbl", if s.result.is_empty() { " " } else { s.result.clone() })
-            v.css("title-2")
-            v.xalign(1.0f32)
-            v.selectable(true)
-            if !s.status.is_empty() {
-                v.caption(s.status.clone())
-            }
-            if s.mode == 4u32 {
-                v.caption("${s.conv_from} → ${s.conv_to}")
-            }
-            if !s.history.is_empty() {
-                let hi: u64 = 0u64
-                let limit = if s.history.len() < 4u64 { s.history.len() } else { 4u64 }
-                while hi < limit {
-                    let h = s.history[hi].clone()
-                    v.label("hist_${hi}", "${h.0} = ${h.1}")
-                    v.xalign(1.0f32)
-                    v.css("dim-label")
-                    hi += 1u64
-                }
-                v.divider()
-            }
-            v.scroll("pad_scroll") { mut v =>
-                v.vbox("pad_box", 4i32) { mut v =>
-                    let r: u64 = 0u64
-                    while r < s.pad_rows.len() {
-                        v.hbox("pad_row_${r}", 4i32) { mut v =>
-                            let c: u64 = 0u64
-                            let cols = s.pad_rows[r].items.len()
-                            while c < cols {
-                                let label = s.pad_rows[r].items[c].label.clone()
-                                let action = s.pad_rows[r].items[c].action.clone()
-                                let btn_css = s.pad_rows[r].items[c].css.clone()
-                                let token = s.pad_rows[r].items[c].token.clone()
-                                let onclick: Msg = if action.is_empty() {
-                                    Msg.Key { token: token.clone() }
-                                } else {
-                                    Msg.Action { action: action.clone() }
-                                }
-                                v.button("kp_${r}_${c}", label, move onclick)
-                                v.css(if btn_css.contains("equals") { "equals" } else if btn_css.contains("digit") { "digit" } else { "kp-btn" })
-                                v.hexpand(true)
-                                c += 1u64
-                            }
-                        }
-                        v.hexpand(true)
-                        r += 1u64
-                    }
-                }
-                v.hexpand(true)
-            }
-            v.expand(.Both)
+            v.menu_button("mode_menu", "pan-down-symbolic", tr(s.lang, "Mode"),
+                mode_items.view_of(), { act => .MenuAction { action: act.clone() } })
+            let menu_items = primary_menu(s)
+            v.menu_button("main_menu", "open-menu-symbolic", tr(s.lang, "Main Menu"),
+                menu_items.view_of(), { act => .MenuAction { action: act.clone() } })
         }
-        v.margin_all(10i32)
+        v.vbox("calc_body", 0i32) { mut v =>
+            if s.mode == 4u32 {
+                draw_conversion(s, mut v)
+            } else {
+                draw_calculator(s, mut v)
+            }
+        }
     }
 }
 
@@ -507,17 +1440,60 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
             else if token == "[ ]" { s.entry.push("[") }
             else if token == "| |" { s.entry.push("abs(") }
             else { s.entry.push(token) }
+            if s.mode == 4u32 { update_conversion(mut s) }
         }
         .Action { action } => apply_action(mut s, action, mut cmds),
+        .MenuAction { action } => {
+            let mi = mode_index_of_action(action.clone())
+            if mi >= 0i32 {
+                s.mode = mi.to_u32()
+                s.inverse = false
+                s.status = ""
+                refresh_pad(mut s)
+                if s.mode == 4u32 { update_conversion(mut s) }
+                persist_state(s)
+            } else if action == "new-window" {
+                cmds.toast("New Window is not available in this beta", 2u32)
+            } else if action == "clear-history" {
+                s.history.clear()
+                persist_state(s)
+            } else {
+                let fi = format_index_of_action(action.clone())
+                if fi >= 0i32 {
+                    s.format_id = fi.to_u32()
+                    persist_state(s)
+                } else if action == "preferences" {
+                    s.settings_open = true
+                    s.dialog_kind = 0u32
+                } else if action == "shortcuts" {
+                    s.settings_open = false
+                    s.dialog_kind = 4u32
+                } else if action == "help" {
+                    s.settings_open = false
+                    s.dialog_kind = 5u32
+                    s.help_query = ""
+                } else if action == "about" {
+                    s.settings_open = false
+                    s.dialog_kind = 3u32
+                }
+            }
+        }
         .SetMode { mode } => {
             s.mode = mode
             s.inverse = false
             s.status = ""
             refresh_pad(mut s)
+            if s.mode == 4u32 { update_conversion(mut s) }
             persist_state(s)
         }
-        .OpenSettings => s.settings_open = true
-        .CloseSettings => s.settings_open = false
+        .OpenSettings => {
+            s.settings_open = true
+            s.dialog_kind = 0u32
+        }
+        .CloseSettings => {
+            s.settings_open = false
+            s.dialog_kind = 0u32
+        }
         .SetAngle { index } => {
             s.angle = index
             persist_state(s)
@@ -528,6 +1504,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
         }
         .SetBase { index } => {
             s.base = base_radix(index)
+            refresh_pad(mut s)
             persist_state(s)
         }
         .SetFormat { index } => {
@@ -552,20 +1529,96 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
             if index == 1u32 { cmds.set_color_scheme(.PreferLight) }
             else if index == 2u32 { cmds.set_color_scheme(.PreferDark) }
             else { cmds.set_color_scheme(.Default) }
+            persist_state(s)
+        }
+        .SetMathFixes { value } => {
+            s.math_fixes = value
+            sync_env(mut s)
+            persist_state(s)
+        }
+        .SetBitFlips { value } => {
+            s.random_bit_flips = value
+            sync_env(mut s)
+            persist_state(s)
+        }
+        .SetBitFlipPct { value } => {
+            let v = value.to_i32()
+            s.bit_flip_percent = if v < 0i32 { 0u32 } else if v > 100i32 { 100u32 } else { v.to_u32() }
+            sync_env(mut s)
+            persist_state(s)
+        }
+        .SetRefresh { index } => {
+            s.refresh_interval = index
+            persist_state(s)
+        }
+        .SetCurrencyDisplay { index } => {
+            s.currency_display = index
+            persist_state(s)
+        }
+        .SetCurrencyShow { index } => {
+            s.currency_show = index
+            persist_state(s)
+        }
+        .OpenAbout => {
+            s.settings_open = false
+            s.dialog_kind = 3u32
+        }
+        .OpenShortcuts => {
+            s.settings_open = false
+            s.dialog_kind = 4u32
+        }
+        .OpenHelp => {
+            s.settings_open = false
+            s.dialog_kind = 5u32
+            s.help_query = ""
+        }
+        .OpenFx => {
+            s.dialog_kind = 6u32
+            s.pick_query = ""
+        }
+        .OpenVars => {
+            s.dialog_kind = 7u32
+            s.pick_query = ""
+        }
+        .OpenFavorites => {
+            s.dialog_kind = 8u32
+            s.fav_query = ""
+        }
+        .SetPickQuery { text } => s.pick_query = text.clone(),
+        .SetHelpQuery { text } => s.help_query = text.clone(),
+        .SetFavQuery { text } => s.fav_query = text.clone(),
+        .ToggleFavorite { code, active } => {
+            let next: Vec<str> = []
+            let i: u64 = 0u64
+            while i < s.favorites.len() {
+                if s.favorites[i] != code { next.push(s.favorites[i].clone()) }
+                i += 1u64
+            }
+            if active { next.push(code.clone()) }
+            s.favorites = next
+            persist_state(s)
+        }
+        .InsertToken { token } => {
+            s.entry.push(token)
+            s.dialog_kind = 0u32
+            if s.mode == 4u32 { update_conversion(mut s) }
         }
         .SetConvCat { index } => {
             set_conv_category(mut s, index)
             refresh_pad(mut s)
+            update_conversion(mut s)
             persist_state(s)
         }
         .SetConvFrom { index } => {
             let units = category_units(s.conv_cat)
             if index.to_u64() < units.len() { s.conv_from = units[index.to_u64()].clone() }
+            update_conversion(mut s)
             persist_state(s)
         }
         .SetConvTo { index } => {
             let units = category_units(s.conv_cat)
             if index.to_u64() < units.len() { s.conv_to = units[index.to_u64()].clone() }
+            update_conversion(mut s)
             persist_state(s)
         }
         .ClearHistory => {
@@ -584,8 +1637,14 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
             s.dialog_error = ""
         }
         .DialogCancel => {
-            s.dialog_kind = 0u32
-            s.dialog_error = ""
+            if s.dialog_kind == 8u32 {
+                s.dialog_kind = 0u32
+            } else if s.dialog_kind != 0u32 {
+                s.dialog_kind = 0u32
+                s.dialog_error = ""
+            } else {
+                s.settings_open = false
+            }
         }
         .DialogCalculate => {
             let res = calculate_formula(s.lang, s.dialog_id.clone(), s.dialog_values.clone())
@@ -612,23 +1671,214 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
     }
 }
 
-pub fn main() -> u8 needs { std.sys.Host } fails { gobject.GError } {
-    provide { gobject.Sys, gtk.Sys, adw.Sys, Num } {
-        let st = State.init()
-        let cfg = adw.app.RunConfig {
-            app_id: BLOOD_APP_ID,
-            title: "Radix",
-            width: 380i32,
-            height: 660i32,
-            css: "button { padding: 5px 6px; min-height: 28px; } button.kp-btn { font-size: 16px; min-height: 42px; } button.digit { font-size: 18px; font-weight: 700; min-height: 42px; } button.equals { background: #3584e4; color: white; font-size: 18px; font-weight: 700; min-height: 42px; }",
+priv fn parse_arg_i32(s: str, fallback: i32) -> i32 {
+    try { std.num.parse_i64(s)? } catch { std.Malformed { .. } | std.Overflow { .. } => fallback.to_i64() }.to_i32()
+}
+
+pub fn main() -> u8 needs { std.sys.Host, std.sys.Stdio, std.sys.Env } fails { gobject.GError } {
+    let args = std.os.args()
+    let screenshot: Option<str> = .None
+    let dark = false
+    let light = false
+    let mode_arg = ""
+    let view_arg = ""
+    let entry_arg = ""
+    let width_arg: i32 = -1i32
+    let height_arg: i32 = -1i32
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--screenshot" && i + 1u64 < args.len() {
+            screenshot = .Some(args[i + 1u64].clone())
+            i += 2u64
+        } else if a == "--dark" {
+            dark = true
+            i += 1u64
+        } else if a == "--light" {
+            light = true
+            i += 1u64
+        } else if a == "--mode" && i + 1u64 < args.len() {
+            mode_arg = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--view" && i + 1u64 < args.len() {
+            view_arg = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--entry" && i + 1u64 < args.len() {
+            entry_arg = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--width" && i + 1u64 < args.len() {
+            width_arg = parse_arg_i32(args[i + 1u64].clone(), -1i32)
+            i += 2u64
+        } else if a == "--height" && i + 1u64 < args.len() {
+            height_arg = parse_arg_i32(args[i + 1u64].clone(), -1i32)
+            i += 2u64
+        } else if a == "--version" {
+            let _ = try { std.sys.Stdio.write_out("Radix ${APP_VERSION}\n")?; 0u8 } catch { std.sys.IoError { .. } => 1u8 }
+            return 0u8
+        } else {
+            i += 1u64
         }
-        adw.app.launch_with(cfg, st, draw, on)?
+    }
+    let st = State.init()
+    if !mode_arg.is_empty() { st.mode = mode_from_name(mode_arg.clone()) }
+    if !entry_arg.is_empty() { st.entry = entry_arg.clone() }
+    if view_arg == "prefs" || view_arg == "preferences" {
+        st.settings_open = true
+    } else if view_arg == "favorites" {
+        st.settings_open = true
+        st.dialog_kind = 8u32
+    } else if view_arg == "about" {
+        st.dialog_kind = 3u32
+    } else if view_arg == "shortcuts" {
+        st.dialog_kind = 4u32
+    } else if view_arg == "help" {
+        st.dialog_kind = 5u32
+    } else if view_arg == "fx" {
+        st.dialog_kind = 6u32
+    } else if view_arg == "vars" {
+        st.dialog_kind = 7u32
+    }
+    if dark { st.color_scheme = 2u32 }
+    if light { st.color_scheme = 1u32 }
+    refresh_pad(mut st)
+    let is_shot = screenshot is .Some(_)
+    let width = if width_arg > 0i32 { width_arg } else { mode_width(st.mode) }
+    let height = if height_arg > 0i32 { height_arg } else { 615i32 }
+    let scheme = if st.color_scheme == 2u32 { adw.ColorScheme.ForceDark }
+        else if st.color_scheme == 1u32 { adw.ColorScheme.ForceLight }
+        else { adw.ColorScheme.Default }
+    let cfg = adw.app.RunConfig {
+        app_id: BLOOD_APP_ID,
+        title: "Radix",
+        width,
+        height,
+        resizable: !is_shot,
+        color_scheme: scheme,
+        css: RADIX_CSS,
+        screenshot_path: move screenshot,
+    }
+    provide { gobject.Sys, gtk.Sys, adw.Sys, Num, RadixSys } {
+        RadixSys.pin_decorations()
+        if st.mode == 4u32 { update_conversion(mut st) }
+        adw.app.launch_with(cfg, move st, draw, on)?
     }
 }
 
 test "radix_mode_helpers" {
     assert mode_from_name("programming") == 3u32
+    assert mode_from_name("keyboard") == 5u32
+    assert mode_from_name("conversion") == 4u32
+    assert mode_to_name(4u32) == "conversion"
     assert angle_from_name("gradians") == 2u32
     assert base_radix(1u32) == 16u32
     assert word_for_index(2u32) == 32u32
+    assert format_from_name("engineering") == 3u32
+    assert format_to_name(3u32) == "engineering"
+    assert mode_width(0u32) == 360i32
+    assert mode_width(1u32) == 700i32
+    assert mode_width(5u32) == 700i32
+}
+
+test "ui_views_headless" {
+    provide { adw.app.TestBackend } {
+        let st = State {}
+        refresh_pad(mut st)
+        let app = adw.app.TestRunner.open<State, Msg>(
+            adw.app.RunConfig { title: "Radix", width: 360i32, height: 615i32 }, st)?
+        defer app.close()
+        let _ = app.render(draw)?
+        assert adw.app.TestControl.find_key("calc_tv") is .Some(_)
+        assert adw.app.TestControl.find_key("mode_menu") is .Some(_)
+        assert adw.app.TestControl.find_key("main_menu") is .Some(_)
+        assert adw.app.TestControl.find_key("display_card") is .Some(_)
+        assert adw.app.TestControl.find_key("kp_0_0") is .Some(_)
+        let entry = adw.app.TestControl.find_key("entry_lbl")
+        assert entry is .Some(e) && e.text == "0"
+        let title = adw.app.TestControl.find_key("calc_tv")
+        assert title is .Some(t) && t.title == "Basic"
+
+        // Conversion mode: pane widgets, keypad, computed result label.
+        app.state.mode = 4u32
+        app.state.entry = "5"
+        app.state.conv_result = "3.106855961"
+        refresh_pad(mut app.state)
+        let _ = app.render(draw)?
+        assert adw.app.TestControl.find_key("conv_input") is .Some(v) && v.text == "5"
+        assert adw.app.TestControl.find_key("conv_result") is .Some(v) && v.text == "3.106855961"
+        assert adw.app.TestControl.find_key("cat_combo") is .Some(_)
+        assert adw.app.TestControl.find_key("from_combo") is .Some(_)
+        assert adw.app.TestControl.find_key("to_combo") is .Some(_)
+        assert adw.app.TestControl.find_key("kp_0_0") is .Some(_)
+
+        // Keyboard mode: wide title, empty keypad, entry still shown.
+        app.state.mode = 5u32
+        refresh_pad(mut app.state)
+        let _ = app.render(draw)?
+        let kb = adw.app.TestControl.find_key("calc_tv")
+        assert kb is .Some(t) && t.title == "Keyboard"
+        assert adw.app.TestControl.find_key("pad_box") is .None
+        assert adw.app.TestControl.find_key("entry_lbl") is .Some(_)
+
+        // Preferences: reference row labels and controls.
+        app.state.mode = 0u32
+        refresh_pad(mut app.state)
+        app.state.settings_open = true
+        let _ = app.render(draw)?
+        assert adw.app.TestControl.find_key("prefs_tv") is .Some(_)
+        assert adw.app.TestControl.find_key("decimals_spin") is .Some(w) && w.title == "Number of Decimals"
+        assert adw.app.TestControl.find_key("trailing_sw") is .Some(w) && w.title == "Trailing Zeroes"
+        assert adw.app.TestControl.find_key("group_sw") is .Some(w) && w.title == "Group Digits"
+        assert adw.app.TestControl.find_key("angle_combo") is .Some(w) && w.title == "Angle Units"
+        assert adw.app.TestControl.find_key("word_combo") is .Some(w) && w.title == "Word Size"
+        assert adw.app.TestControl.find_key("refresh_combo") is .Some(w) && w.title == "Exchange Rate Refresh Interval"
+        assert adw.app.TestControl.find_key("display_combo") is .Some(w) && w.title == "Currency Display"
+        assert adw.app.TestControl.find_key("show_combo") is .Some(w) && w.title == "Show Currencies in Auto-Completion List"
+        assert adw.app.TestControl.find_key("favorites_row") is .Some(_)
+
+        // Favorites subpage filters by query.
+        app.state.dialog_kind = 8u32
+        app.state.fav_query = "US Dollar"
+        let _ = app.render(draw)?
+        assert adw.app.TestControl.find_key("fav_tv") is .Some(_)
+        assert adw.app.TestControl.find_key("fav_search") is .Some(_)
+        assert adw.app.TestControl.find_key("fav_USD") is .Some(_)
+
+        // About view.
+        app.state.settings_open = false
+        app.state.dialog_kind = 3u32
+        let _ = app.render(draw)?
+        assert adw.app.TestControl.find_key("about_name") is .Some(w) && w.text == "Radix"
+        assert adw.app.TestControl.find_key("about_version") is .Some(w) && w.text == APP_VERSION
+        assert adw.app.TestControl.find_key("about_website") is .Some(_)
+        assert adw.app.TestControl.find_key("about_issue") is .Some(_)
+
+        // Keyboard shortcuts view.
+        app.state.dialog_kind = 4u32
+        let _ = app.render(draw)?
+        assert adw.app.TestControl.find_key("shortcuts_tv") is .Some(_)
+        assert adw.app.TestControl.find_key("sc_gen_0") is .Some(_)
+        assert adw.app.TestControl.find_key("sc_key_3") is .Some(_)
+        assert adw.app.TestControl.find_key("sc_eq_7") is .Some(_)
+
+        // Help view filters topics.
+        app.state.dialog_kind = 5u32
+        app.state.help_query = "History"
+        let _ = app.render(draw)?
+        assert adw.app.TestControl.find_key("help_search") is .Some(_)
+        assert adw.app.TestControl.find_key("help_ui_0") is .Some(_)
+        assert adw.app.TestControl.find_key("help_eq_0") is .None
+
+        // f(x) and variables pickers.
+        app.state.dialog_kind = 6u32
+        app.state.pick_query = "sin"
+        let _ = app.render(draw)?
+        assert adw.app.TestControl.find_key("fx_tv") is .Some(_)
+        assert adw.app.TestControl.find_key("fx_search") is .Some(_)
+        assert adw.app.TestControl.find_key("fx_10") is .Some(_)
+        app.state.dialog_kind = 7u32
+        app.state.pick_query = ""
+        let _ = app.render(draw)?
+        assert adw.app.TestControl.find_key("vars_tv") is .Some(_)
+        assert adw.app.TestControl.find_key("var_0") is .Some(_)
+    }
 }

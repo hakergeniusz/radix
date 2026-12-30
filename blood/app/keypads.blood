@@ -221,6 +221,7 @@ fn programming_rows(inverse: bool, lang: u32, base: u32) -> Vec<PadRow> {
             tok("kp_fact", "x!", "!", "radix-btn")
             digit("1"), digit("2"), digit("3"), digit("4"), digit("5")
             tok("kp_plus", "+", "+", "radix-btn")
+            equals_btn()
         ] }
         PadRow { items: [
             act("kp_base", tr(lang, "Decimal"), "base", "radix-btn")
@@ -229,7 +230,6 @@ fn programming_rows(inverse: bool, lang: u32, base: u32) -> Vec<PadRow> {
             digit("0"), tok("kp_dot", ".", ".", "radix-btn")
             act("kp_vars", "x", "vars", "radix-btn")
             act("kp_fx", "f(x)", "fx", "radix-btn")
-            equals_btn()
         ] }
     ]
 }
@@ -238,7 +238,7 @@ fn conversion_rows(cat: u32, slot: str, lang: u32) -> Vec<PadRow> {
     let hex = cat == 9u32
     let rows: Vec<PadRow> = [
         PadRow { items: [
-            act("kp_clear", tr(lang, "Clear"), "conv_clear", "radix-btn")
+            act("kp_clear", "C", "conv_clear", "radix-btn")
             act("kp_swap", "⇅", "conv_swap", "radix-btn")
             act("kp_bs", "⌫", "conv_bs", "radix-btn")
         ] }
@@ -262,7 +262,7 @@ pub fn keypad(mode: u32, inverse: bool, base: u32, cat: u32, slot: str, lang: u3
         1u32 => advanced_rows(inverse, lang)
         2u32 => financial_rows(inverse, lang)
         3u32 => programming_rows(inverse, lang, base)
-        5u32 => conversion_rows(cat, slot, lang)
+        4u32 => conversion_rows(cat, slot, lang)
         _ => []
     }
 }
@@ -338,4 +338,10 @@ test "keypad_basic_rows_and_catalog" {
     assert function_catalog().len() > 40u64
     let adv = keypad(1u32, true, 10u32, 7u32, "", 0u32)
     assert adv[1u64].items[0u64].label == "sin⁻¹"
+    let conv = keypad(4u32, false, 10u32, 7u32, "", 0u32)
+    assert conv.len() == 5u64
+    assert conv[0u64].items[0u64].label == "C"
+    assert keypad(5u32, false, 10u32, 7u32, "", 0u32).len() == 0u64
+    let conv_hex = keypad(4u32, false, 10u32, 9u32, "", 0u32)
+    assert conv_hex[1u64].items.len() == 5u64
 }
