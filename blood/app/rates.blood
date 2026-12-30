@@ -1,0 +1,198 @@
+/// Live exchange rates with cache and bundled fallback (docs/06 §6).
+/// The C shim runs one background GIO HTTP fetch (8 s timeout) on a detached
+/// thread; the UI polls it from a frameless tick while a fetch is pending.
+/// Responses are cached verbatim under the XDG cache directory so offline
+/// launches keep the last known rates.
+namespace radix
+
+pub const RATES_URL: str = "https://open.er-api.com/v6/latest/USD"
+
+pub extern service Net {
+    fn start_fetch(url: std.ffi.CStr) -> i32 = "blood_radix_start_fetch"
+    fn start_rates_fetch() -> i32 = "blood_radix_start_rates_fetch"
+    fn poll_fetch() -> i32 = "blood_radix_poll_fetch"
+    fn take_rates(out: [u8]) -> i64 = "blood_radix_take_rates"
+    fn now_unix() -> i64 = "blood_radix_now_unix"
+}
+
+pub struct RatesData {
+    pub rates: Vec<(str, f64)> = []
+    pub updated_unix: i64 = 0i64
+}
+
+/// Parse the ExchangeRate-API JSON body into (code, USD-based rate) pairs.
+/// Malformed bodies return an empty list so callers keep their fallback.
+pub fn parse_rates_response(text: str) -> RatesData {
+    let out = RatesData {}
+    if text.is_empty() { return out }
+    let bytes = std.bytes.of_str(text)
+    provide { std.mem.Arena } {
+        let root = std.json.Cursor.new(bytes.view_of())
+        let upd = try { root.field("time_last_update_unix")?.as_i64()? }
+            catch { std.json.Bad { .. } => 0i64 }
+        out.updated_unix = upd
+        let rates_cur = try { root.field("rates")? }
+            catch { std.json.Bad { .. } => return out }
+        let cur = rates_cur
+        loop {
+            let field_opt: Option<std.json.Field> = try { cur.next_field()? }
+                catch { std.json.Bad { .. } => .None }
+            if field_opt.is_none() { break }
+            let field = field_opt ?? continue
+            let code = try { std.text.from_utf8_slice(field.key_raw)? }
+                catch { std.Malformed { .. } => "" }
+            if code.is_empty() { continue }
+            let rate = try { field.value.as_f64()? }
+                catch { std.json.Bad { .. } => 0.0 }
+            if rate > 0.0 {
+                out.rates.push((code, rate))
+            }
+        }
+    }
+    out
+}
+
+pub fn rate_of(rates: Vec<(str, f64)>, code: str) -> f64 {
+    let i: u64 = 0u64
+    while i < rates.len() {
+        if rates[i].0 == code { return rates[i].1 }
+        i += 1u64
+    }
+    0.0
+}
+
+/// Refresh-interval mapping matching data::currency::RefreshInterval.
+pub fn interval_hours(interval: str) -> i64 {
+    match interval {
+        "Never" => 0i64,
+        "Daily" => 24i64,
+        "Monthly" => 24i64 * 30i64,
+        _ => 24i64 * 7i64,
+    }
+}
+
+/// True when the cached timestamp is missing or older than the interval.
+pub fn rates_stale(updated_unix: i64, interval: str) -> bool needs { Net } {
+    let hours = interval_hours(interval)
+    if hours <= 0i64 { return false }
+    if updated_unix <= 0i64 { return true }
+    let now = Net.now_unix()
+    if now <= updated_unix { return false }
+    (now - updated_unix) > hours * 3600i64
+}
+
+fn cache_dir() -> str needs { std.sys.Env } {
+    let xdg = std.sys.Env.var_non_empty("XDG_CACHE_HOME")
+    if xdg is .Some(d) { return d }
+    let home = std.sys.Env.var_non_empty("HOME")
+    if home is .Some(h) { return "${h}/.cache" }
+    "/tmp/radix-cache"
+}
+
+pub fn cache_file() -> str needs { std.sys.Env } {
+    "${cache_dir()}/io.github.hakergeniusz.Radix/rates.json"
+}
+
+pub fn load_cached_rates_text() -> str needs { std.sys.Fs, std.sys.Env } {
+    let path = cache_file()
+    try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } | std.Malformed { .. } => "" }
+}
+
+pub fn save_cached_rates_text(body: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    if body.is_empty() { return false }
+    let path = cache_file()
+    let dir = "${cache_dir()}/io.github.hakergeniusz.Radix"
+    let _ = try { std.sys.Fs.make_dir_all(dir)?; 0u8 } catch { std.sys.IoError { .. } => 1u8 }
+    let bytes = std.bytes.of_str(body)
+    try {
+        std.sys.Fs.write_atomic(path, bytes.view_of())?
+        1u8
+    } catch {
+        std.sys.IoError { .. } => 0u8
+    } == 1u8
+}
+
+pub fn start_fetch() -> bool needs { Net } {
+    Net.start_rates_fetch() != 0i32
+}
+
+pub fn maybe_start_fetch(updated_unix: i64, interval: str) -> bool needs { Net } {
+    if !rates_stale(updated_unix, interval) { return false }
+    start_fetch()
+}
+
+pub fn rates_source_label(source: str) -> str {
+    match source {
+        "live" => "Live",
+        "cache" => "Cached",
+        _ => "Bundled (offline)",
+    }
+}
+
+/// Civil date (YYYY-MM-DD) for the rates dialog's "Updated" line.
+pub fn unix_to_date(secs: i64) -> str {
+    let days = secs / 86400i64
+    let y = 1970i64
+    let d = days
+    let loop_y = true
+    while loop_y {
+        let leap = (y % 4i64 == 0i64 && y % 100i64 != 0i64) || y % 400i64 == 0i64
+        let len = if leap { 366i64 } else { 365i64 }
+        if d < len { break }
+        d -= len
+        y += 1i64
+    }
+    let month_len: [i64; 12] = [31i64, 28i64, 31i64, 30i64, 31i64, 30i64, 31i64, 31i64, 30i64, 31i64, 30i64, 31i64]
+    let leap = (y % 4i64 == 0i64 && y % 100i64 != 0i64) || y % 400i64 == 0i64
+    let m = 0i64
+    let d2 = d
+    let loop_m = true
+    while loop_m && m < 12i64 {
+        let mut_len = month_len[m.to_u64()]
+        if m == 1i64 && leap { mut_len += 1i64 }
+        if d2 < mut_len {
+            let ys = if y < 1000i64 { "0${y}" } else { "${y}" }
+            let ms = if m + 1i64 < 10i64 { "0${m + 1i64}" } else { "${m + 1i64}" }
+            let ds = if d2 < 9i64 { "0${d2 + 1i64}" } else { "${d2 + 1i64}" }
+            return "${ys}-${ms}-${ds}"
+        }
+        d2 -= mut_len
+        m += 1i64
+    }
+    "1970-01-01"
+}
+
+/// Shim state: 0 idle, 1 running, 2 ready, 3 failed.
+pub fn poll_fetch() -> i32 needs { Net } {
+    Net.poll_fetch()
+}
+
+pub fn take_fetched_text() -> str needs { Net } {
+    let buf: [u8] = [0u8; 65536u64]
+    let n = Net.take_rates(buf)
+    if n <= 0i64 { return "" }
+    try { std.text.from_utf8_slice(buf[0u64..n.to_u64()])? }
+    catch { std.Malformed { .. } => "" }
+}
+
+test "rates_parse_and_fallback" {
+    let sample = "{\"result\":\"success\",\"time_last_update_unix\":1700000000,\"rates\":{\"USD\":1,\"EUR\":0.92,\"JPY\":155.5}}"
+    let data = parse_rates_response(sample)
+    assert data.updated_unix == 1700000000i64
+    assert data.rates.len() == 3u64
+    assert rate_of(data.rates.clone(), "EUR") == 0.92
+    assert rate_of(data.rates.clone(), "JPY") == 155.5
+    let bad = parse_rates_response("not json")
+    assert bad.rates.len() == 0u64
+    assert interval_hours("Never") == 0i64
+    assert interval_hours("Daily") == 24i64
+    assert interval_hours("Weekly") == 168i64
+    assert interval_hours("Monthly") == 720i64
+    // Live rates replace the bundled EUR fallback in conversion.
+    let live: Vec<(str, f64)> = [("USD", 1.0), ("EUR", 0.5)]
+    assert convert(2u32, "Euro", "US Dollar", 100.0, 9u32, false, false, live) == "200"
+    let empty: Vec<(str, f64)> = []
+    assert convert(2u32, "Euro", "US Dollar", 100.0, 9u32, false, false, empty).starts_with("108.")
+    assert unix_to_date(1700000000i64) == "2023-11-14"
+    assert unix_to_date(0i64) == "1970-01-01"
+}
