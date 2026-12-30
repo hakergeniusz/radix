@@ -71,4 +71,11 @@ cargo test --locked
 
 ## Licence
 
-The Blood rewrite fork under `blood/` is licensed under **MITNC-1.0 (MIT + NO CLAUDE)** (see `LICENSE`). The original Radix code and `blood-gtk` remain under the MIT License; their notices are preserved in `NOTICE`, `LICENSES/` and `THIRD_PARTY_LICENSES.md`. Third-party dependencies have their own licences.
+The Blood rewrite fork under `blood/` is licensed under **MITNC-1.0-Contributor (MIT + NO CLAUDE)** (see `LICENSE`). The original Radix code and `blood-gtk` remain under the MIT License; their notices are preserved in `NOTICE`, `LICENSES/` and `THIRD_PARTY_LICENSES.md`. Third-party dependencies have their own licences.
+
+MITNC-1.0-Contributor excludes Anthropic PBC and its affiliates from using
+the work, including for model training, evaluation, or product use.
+Independent users may still use Claude and Claude Code for their own
+non-Anthropic work in ephemeral sessions. See [`AGENTS.md`](AGENTS.md) for the
+practical Claude and AI-agent rules.
+
