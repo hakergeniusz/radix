@@ -91,7 +91,11 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
   221px Currency Conversion, 36px Programming hex digits, 130px
   base/word-size buttons, and a double-height `=` spanning the last two rows
   in every calc mode. Programming base/word buttons reflect live state;
-  Ctrl+B/O/D/H switch bases.
+  Ctrl+B/O/D/H switch bases. Buttons carry the reference localized tooltip
+  inventory (incl. live Deg/Rad/Grad angle tooltip); pair buttons insert
+  `()`, `[]`, `||` with the caret between; ↑n/↓n arm superscript/subscript
+  digit entry and Ctrl+E inserts `×10` with superscript input; `]` skips a
+  pending `⌋`/`⌉` closer.
 - Conversion mode lands on the reference fresh default Angle with Degrees
   (Decimal) → Radians, with the reference stacked layout: a flat category
   dropdown and two large editable value rows, each with its unit dropdown.
@@ -110,7 +114,11 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
 - History rows are a scrolling, bottom-anchored list; clicking a row restores
   its equation, Alt+←/Alt+→ walk history with reference index semantics, and
   Keyboard-mode Up on an empty entry recalls the last result. Undo/redo and
-  history recall restore the caret to the edit boundary.
+  history recall restore the caret to the edit boundary. Rows store the
+  reference compact values (shared state.json schema) and re-render live,
+  including per-row full-equation tooltips, when Result Format, decimals,
+  trailing zeroes, grouping, or the Programming base changes; a result shown
+  in the entry after `=` re-renders with the same format change.
 - **Help (F1)** is a standalone native 700×560 `AdwWindow` with an
   `AdwHeaderBar`, live search and the reference's grouped sections; the
   in-window Blood view remains as the headless/`--screenshot` fallback.
@@ -142,14 +150,9 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
 ## Remaining gaps
 
 - Conversion keypad insertion appends to the active row rather than tracking
-  the GtkEntry caret/selection inside the value field (typed keyboard editing
+  the GtkEntry caret/selection inside a value entry (typed keyboard editing
   keeps native caret/selection behavior); conversion display honors the
-  Number-of-Decimals preference where the Rust source hardcodes 9. Unit-popover
-  search placeholder text is English-only.
-- History rows restore their equation on click and Alt+←/→ cycles them; the
-  list renders all rows in a scrolling surface. Per-row tooltips and live
-  re-render of a result shown in the entry after a format change are not
-  ported.
+  Number-of-Decimals preference where the Rust source hardcodes 9.
 - Narrow modes request a stable 370px outer window (about 360px content after
   GTK4/X11 CSD), matching the reference's measured ~370px narrow window and
   avoiding a Preferences resize jump.
@@ -163,3 +166,5 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
   GTK position set computed from the `EditOp` boundary; clearing a value in
   Conversion mode shows `Error` (matching the reference parser) rather than
   treating an empty field as zero.
+- Keypad pair buttons insert at the end and place the caret between the pair;
+  arbitrary mid-text pair insertion at the reference caret is not fully modeled.

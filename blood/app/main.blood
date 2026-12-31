@@ -22,6 +22,8 @@ const VAR_NAMES: [str; 12] = ["Euler's Number", "Pi", "Tau", "Imaginary Unit",
     "Gravitational Constant", "Earth Acceleration", "Speed of Light",
     "Elementary Charge", "Avogadro's Number"]
 const VAR_GLYPHS: [str; 12] = ["e", "π", "τ", "i", "h", "k", "R", "G", "g", "c", "q", "NA"]
+const SUP_DIGITS: [str; 10] = ["⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"]
+const SUB_DIGITS: [str; 10] = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"]
 
 const RADIX_CSS: str = "
 .display-card {
@@ -234,12 +236,26 @@ pub extern service RadixSys {
     fn open_conv(kind: i32) = "blood_radix_open_conv"
     fn take_conv_pick(out: [u8]) -> i64 = "blood_radix_take_conv_pick"
     fn request_caret(pos: i64, nonce: u64) = "blood_radix_request_caret"
+    fn set_input_modes(super_mode: i32, sub_mode: i32) = "blood_radix_set_input_modes"
+}
+
+/// One stored history row. `echo` is fixed text (normalized at creation);
+/// `payload` is the persisted compact value (reference state.json schema),
+/// and `handle` caches the decoded engine value so results can re-render live
+/// after format/decimals/trailing/group/base changes without re-parsing.
+pub struct HistoryRow {
+    pub echo: str = ""
+    pub payload: str = ""
+    pub handle: i64 = 0i64
+    pub is_conv: bool = false
+    pub conv_value: f64 = 0.0f64
+    pub fallback: str = ""
 }
 
 pub struct State {
     pub entry: str = ""
     pub result: str = ""
-    pub history: Vec<(str, str)> = []
+    pub history: Vec<HistoryRow> = []
     pub mode: u32 = 0u32
     pub inverse: bool = false
     pub angle: u32 = 0u32
@@ -292,6 +308,10 @@ pub struct State {
     pub redo_stack: Vec<EditOp> = []
     pub native: bool = false
     pub after_result: bool = false
+    /// Superscript/subscript input modes armed by ↑n / ↓n / Ctrl+E
+    /// (reference entry controller: digits map to glyphs until a non-digit).
+    pub super_mode: bool = false
+    pub sub_mode: bool = false
     /// Selected history position for Alt+Left/Right cycling (-1 = none).
     pub history_idx: i64 = -1i64
     /// Controlled GtkListBox selection (-1 clears the highlight).
@@ -522,7 +542,29 @@ priv fn sync_env(mut s: State) {
 
 priv fn refresh_pad(mut s: State) {
     let slot = category_slot(s.conv_cat)
-    s.pad_rows = keypad(s.mode, s.inverse, s.base, s.conv_cat, slot, s.lang, s.word_bits)
+    let rows = keypad(s.mode, s.inverse, s.base, s.conv_cat, slot, s.lang, s.word_bits)
+    let r: u64 = 0u64
+    while r < rows.len() {
+        let items = rows[r].items.len()
+        let c: u64 = 0u64
+        while c < items {
+            let btn = rows[r].items[c].clone()
+            if btn.tip.is_empty() {
+                rows[r].items[c].tip = keypad_tooltip(s.lang, btn.action.clone(), btn.label.clone())
+            }
+            if btn.action == "angle" {
+                let lbl = if s.angle == 1u32 { "Rad" } else if s.angle == 2u32 { "Grad" } else { "Deg" }
+                let unit = if s.angle == 1u32 { tr(s.lang, "Radians") }
+                    else if s.angle == 2u32 { tr(s.lang, "Gradians") }
+                    else { tr(s.lang, "Degrees") }
+                rows[r].items[c].label = lbl
+                rows[r].items[c].tip = tr(s.lang, "Angle Unit: {}").replace("{}", unit)
+            }
+            c += 1u64
+        }
+        r += 1u64
+    }
+    s.pad_rows = rows
 }
 
 priv fn conv_row_of(row: u32) -> u32 {
@@ -872,6 +914,7 @@ priv fn conv_sync_data(s: State) -> str {
     let ti = unit_index(units.view_of(), s.conv_to.clone())
     let b = std.bytes.Bytes.new()
     b.push_str("H\t${s.conv_cat}\t${fi}\t${ti}\n")
+    b.push_str("S\t${tr(s.lang, "Search...")}\n")
     let ci: u64 = 0u64
     while ci < 14u64 {
         b.push_str("C\t${category_name(s.lang, ci.to_u32())}\n")
@@ -957,42 +1000,42 @@ priv fn shortcuts_data(lang: u32) -> str {
     b.push_str("I	${tr(lang, "Keyboard Shortcuts")}	<Control>question\n")
     b.push_str("I	${tr(lang, "Clear History")}	<Control>Escape\n")
     b.push_str("S	${tr(lang, "Switching Modes")}\n")
-    b.push_str("I	Switch to Basic Mode	<Control><Alt>b\n")
-    b.push_str("I	Switch to Advanced Mode	<Control><Alt>a\n")
-    b.push_str("I	Switch to Financial Mode	<Control><Alt>f\n")
-    b.push_str("I	Switch to Programming Mode	<Control><Alt>p\n")
-    b.push_str("I	Switch to Keyboard Mode	<Control><Alt>k\n")
-    b.push_str("I	Switch to Keyboard Mode (alt.)	<Control><Alt>t\n")
-    b.push_str("I	Switch to Conversion Mode	<Control><Alt>c\n")
+    b.push_str("I	${tr(lang, "Switch to Basic Mode")}	<Control><Alt>b\n")
+    b.push_str("I	${tr(lang, "Switch to Advanced Mode")}	<Control><Alt>a\n")
+    b.push_str("I	${tr(lang, "Switch to Financial Mode")}	<Control><Alt>f\n")
+    b.push_str("I	${tr(lang, "Switch to Programming Mode")}	<Control><Alt>p\n")
+    b.push_str("I	${tr(lang, "Switch to Keyboard Mode")}	<Control><Alt>k\n")
+    b.push_str("I	${tr(lang, "Switch to Keyboard Mode (alt.)")}	<Control><Alt>t\n")
+    b.push_str("I	${tr(lang, "Switch to Conversion Mode")}	<Control><Alt>c\n")
     b.push_str("S	${tr(lang, "Programming Mode")}\n")
-    b.push_str("I	Switch to Binary	<Control>b\n")
-    b.push_str("I	Switch to Octal	<Control>o\n")
-    b.push_str("I	Switch to Decimal	<Control>d\n")
-    b.push_str("I	Switch to Hexadecimal	<Control>h\n")
+    b.push_str("I	${tr(lang, "Switch to Binary")}	<Control>b\n")
+    b.push_str("I	${tr(lang, "Switch to Octal")}	<Control>o\n")
+    b.push_str("I	${tr(lang, "Switch to Decimal")}	<Control>d\n")
+    b.push_str("I	${tr(lang, "Switch to Hexadecimal")}	<Control>h\n")
     b.push_str("S	${tr(lang, "Keyboard Entry")}\n")
-    b.push_str("I	Multiply (×)	asterisk\n")
-    b.push_str("I	Divide (÷)	slash\n")
-    b.push_str("I	Square (x²)	<Control>2\n")
-    b.push_str("I	Square Root (√)	<Control>r\n")
-    b.push_str("I	Inverse (x⁻¹)	<Control>i\n")
-    b.push_str("I	Pi (π)	<Control>p\n")
-    b.push_str("I	Tau (τ)	<Control>t\n")
-    b.push_str("I	Degree (°)	<Control>apostrophe\n")
-    b.push_str("I	Floor (⌊⌋)	<Alt>bracketleft+bracketright\n")
-    b.push_str("I	Ceiling (⌈⌉)	<Control>bracketleft+bracketright\n")
-    b.push_str("I	Enter Numbers in Scientific Format	<Control>e\n")
-    b.push_str("I	Enter Subscript Numbers	<Alt>0...9\n")
-    b.push_str("I	Enter Superscript Numbers	<Control>0...9\n")
-    b.push_str("I	Enter Superscript Minus Sign	<Control>minus\n")
+    b.push_str("I	${tr(lang, "Multiply (×)")}	asterisk\n")
+    b.push_str("I	${tr(lang, "Divide (÷)")}	slash\n")
+    b.push_str("I	${tr(lang, "Square (x²)")}	<Control>2\n")
+    b.push_str("I	${tr(lang, "Square Root (√)")}	<Control>r\n")
+    b.push_str("I	${tr(lang, "Inverse (x⁻¹)")}	<Control>i\n")
+    b.push_str("I	${tr(lang, "Pi (π)")}	<Control>p\n")
+    b.push_str("I	${tr(lang, "Tau (τ)")}	<Control>t\n")
+    b.push_str("I	${tr(lang, "Degree (°)")}	<Control>apostrophe\n")
+    b.push_str("I	${tr(lang, "Floor (⌊⌋)")}	<Alt>bracketleft+bracketright\n")
+    b.push_str("I	${tr(lang, "Ceiling (⌈⌉)")}	<Control>bracketleft+bracketright\n")
+    b.push_str("I	${tr(lang, "Enter Numbers in Scientific Format")}	<Control>e\n")
+    b.push_str("I	${tr(lang, "Enter Subscript Numbers")}	<Alt>0...9\n")
+    b.push_str("I	${tr(lang, "Enter Superscript Numbers")}	<Control>0...9\n")
+    b.push_str("I	${tr(lang, "Enter Superscript Minus Sign")}	<Control>minus\n")
     b.push_str("S	${tr(lang, "Equation")}\n")
-    b.push_str("I	Copy	<Control>c\n")
-    b.push_str("I	Paste	<Control>v\n")
-    b.push_str("I	Undo	<Control>z\n")
-    b.push_str("I	Redo	<Control><Shift>z\n")
-    b.push_str("I	Previous Equation	<Alt>Left\n")
-    b.push_str("I	Next Equation	<Alt>Right\n")
-    b.push_str("I	Clear Display	Escape\n")
-    b.push_str("I	Factorize	<Control>f\n")
+    b.push_str("I	${tr(lang, "Copy")}	<Control>c\n")
+    b.push_str("I	${tr(lang, "Paste")}	<Control>v\n")
+    b.push_str("I	${tr(lang, "Undo")}	<Control>z\n")
+    b.push_str("I	${tr(lang, "Redo")}	<Control><Shift>z\n")
+    b.push_str("I	${tr(lang, "Previous Equation")}	<Alt>Left\n")
+    b.push_str("I	${tr(lang, "Next Equation")}	<Alt>Right\n")
+    b.push_str("I	${tr(lang, "Clear Display")}	Escape\n")
+    b.push_str("I	${tr(lang, "Factorize")}	<Control>f\n")
     b.to_str() ?? ""
 }
 
@@ -1031,6 +1074,9 @@ priv fn sync_native(s: State) needs { RadixSys, Num } {
         let convd = conv_sync_data(s)
         let cconvd = ui_cstr(convd)
         RadixSys.sync_conv(cconvd)
+        let sm: i32 = if s.super_mode { 1i32 } else { 0i32 }
+        let sb: i32 = if s.sub_mode { 1i32 } else { 0i32 }
+        RadixSys.set_input_modes(sm, sb)
         if s.dialog_kind == 3u32 {
             let cd = ui_cstr(APP_VERSION.clone())
             RadixSys.sync_dialog(3i32, cd)
@@ -1151,8 +1197,9 @@ priv fn load_history_position(mut s: State, pos: i64) -> i64 {
         s.history_sel = -1i32
     } else {
         let idx = pos.to_u64()
+
         if idx >= s.history.len() { return -1i64 }
-        s.entry = s.history[idx].0.clone()
+        s.entry = s.history[idx].echo.clone()
         s.history_idx = pos
         s.history_sel = pos.to_i32()
     }
@@ -1166,10 +1213,11 @@ priv fn load_history_position(mut s: State, pos: i64) -> i64 {
 
 /// Keyboard-mode Up on an empty entry: one-step recall of the last result.
 /// Returns the caret position to request, or -1 when nothing happened.
-priv fn history_recall(mut s: State) -> i64 {
+priv fn history_recall(mut s: State) -> i64 needs { Num } {
     if s.mode != 5u32 || !s.entry.is_empty() || s.history.is_empty() { return -1i64 }
-    let last = s.history[s.history.len() - 1u64].1.clone()
-    s.entry = last
+    let n = s.history.len()
+    let last_row = s.history[n - 1u64].clone()
+    s.entry = history_result(last_row, s)
     s.result = ""
     s.after_result = false
     s.undo_stack.clear()
@@ -1216,7 +1264,7 @@ priv fn detect_lang() -> u32 needs { std.sys.Env } {
     0u32
 }
 
-pub fn State.init() -> State needs { std.sys.Fs, std.sys.Env } {
+pub fn State.init() -> State needs { std.sys.Fs, std.sys.Env, Num } {
     let saved = load_state()
     let st = State {}
     st.mode = mode_from_name(saved.mode)
@@ -1238,7 +1286,7 @@ pub fn State.init() -> State needs { std.sys.Fs, std.sys.Env } {
         st.conv_from = saved.conv_units[0u64].clone()
         st.conv_to = saved.conv_units[1u64].clone()
     }
-    st.history = saved.history.clone()
+    st.history = decode_history(saved.history.clone())
     st.color_scheme = scheme_from_name(saved.color_scheme)
     st.math_fixes = saved.math_fixes
     st.random_bit_flips = saved.random_bit_flips
@@ -1265,7 +1313,7 @@ pub fn State.init() -> State needs { std.sys.Fs, std.sys.Env } {
 priv fn persist_state(s: State) needs { std.sys.Fs, std.sys.Env } {
     let saved = SavedState {
         mode: mode_to_name(s.mode),
-        history: s.history.clone(),
+        history: encode_history(s.history.clone()),
         conv_cat: s.conv_cat,
         conv_units: [s.conv_from.clone(), s.conv_to.clone()],
         color_scheme: scheme_to_name(s.color_scheme),
@@ -1297,6 +1345,84 @@ priv fn display_value(h: i64, s: State) -> str needs { Num } {
     format_value(h, s.format_id, s.decimals, s.trailing, s.group, base)
 }
 
+/// Decode a persisted history payload (reference state.json schema):
+/// `conv:<f64>` conversion-expression rows, engine compact values otherwise.
+/// Older Blood rows stored the rendered display text as the payload; those
+/// keep rendering their stored text through `fallback`.
+pub fn history_row_from_payload(echo: str, payload: str) -> HistoryRow needs { Num } {
+    if payload.starts_with("conv:") {
+        let rest = payload[5u64..payload.len()].clone()
+        let v = try { std.num.parse_f64(rest)? } catch { std.Malformed { .. } => std.f64.NAN }
+        if std.f64.is_finite(v) {
+            return HistoryRow {
+                echo: echo.clone(), payload: payload.clone(), is_conv: true, conv_value: v,
+            }
+        }
+    }
+    if payload.starts_with("E:") || payload.starts_with("A:") ||
+        payload.starts_with("C:") || payload.starts_with("T:") {
+        let h = from_compact(payload.clone())
+        if h != 0i64 {
+            return HistoryRow { echo: echo.clone(), payload: payload.clone(), handle: h }
+        }
+    }
+    HistoryRow { echo: echo.clone(), payload: payload.clone(), fallback: payload.clone() }
+}
+
+/// Render a history result from its stored value under the current prefs.
+pub fn history_row_text(
+    h: HistoryRow, format_id: u32, decimals: u32, trailing: bool, group: bool, base_radix: u32,
+) -> str needs { Num } {
+    if h.is_conv {
+        return automatic(h.conv_value, decimals, trailing, group)
+    }
+    if h.handle != 0i64 {
+        return format_value(h.handle, format_id, decimals, trailing, group, base_radix)
+    }
+    if !h.fallback.is_empty() { return h.fallback.clone() }
+    ""
+}
+
+pub fn history_result(h: HistoryRow, s: State) -> str needs { Num } {
+    let base = if s.mode == 3u32 { s.base } else { 10u32 }
+    history_row_text(h, s.format_id, s.decimals, s.trailing, s.group, base)
+}
+
+/// Re-render a formatted result shown in the entry after a format/pref/base
+/// change (reference rerender_history: EntryState::ResultShown uses the last
+/// history row's live value).
+pub fn refresh_format_views(mut s: State) needs { Num } {
+    if s.after_result && !s.entry.trim().is_empty() && !s.history.is_empty() {
+        let n = s.history.len()
+        let last = s.history[n - 1u64].clone()
+        s.entry = history_result(last, s)
+    }
+}
+
+/// Parse conv payloads back into a HistoryRow list (persist restore).
+pub fn decode_history(rows: Vec<(str, str)>) -> Vec<HistoryRow> needs { Num } {
+    let out: Vec<HistoryRow> = []
+    let i: u64 = 0u64
+    while i < rows.len() {
+        let p = rows[i].clone()
+        out.push(history_row_from_payload(p.0, p.1))
+        i += 1u64
+    }
+    out
+}
+
+/// Encode State.history back to the shared state.json tuple schema.
+pub fn encode_history(rows: Vec<HistoryRow>) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let i: u64 = 0u64
+    while i < rows.len() {
+        let r = rows[i].clone()
+        out.push((r.echo.clone(), r.payload.clone()))
+        i += 1u64
+    }
+    out
+}
+
 priv fn is_fresh_token(token: str) -> bool {
     if token.is_empty() { return false }
     let c = token.byte(0u64)
@@ -1304,6 +1430,58 @@ priv fn is_fresh_token(token: str) -> bool {
     if token == "." || token == "π" || token == "e" || token == "τ" || token == "i" { return true }
     if token == "√(" || token == "√" || token == "abs(" { return true }
     false
+}
+
+/// True when every ASCII byte in `s` is a decimal digit (non-empty).
+pub fn token_all_ascii_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    let i: u64 = 0u64
+    while i < s.len() {
+        let c = s.byte(i)
+        if c < 48u8 || c > 57u8 { return false }
+        i += 1u64
+    }
+    true
+}
+
+/// Map ASCII digits in a token to superscript/subscript glyphs, leaving
+/// non-digits untouched (reference EntryController insert-text mapping).
+pub fn map_script_token(s: str, sup: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < s.len() {
+        let c = s.byte(i)
+        if c >= 48u8 && c <= 57u8 {
+            let idx = (c - 48u8).to_u64()
+            if sup { out.push_str(SUP_DIGITS[idx]) } else { out.push_str(SUB_DIGITS[idx]) }
+        } else {
+            out.push_byte(c)
+        }
+        i += 1u64
+    }
+    out.to_str() ?? s
+}
+
+/// True if `s` contains only script-digit glyphs (used to keep armed
+/// super/sub modes after shim-mapped digit input).
+pub fn text_is_script_digits(s: str) -> bool {
+    if s.is_empty() { return true }
+    for c in s.chars() {
+        let u = c.to_u64()
+        let is_sup = (u >= 0x2070u64 && u <= 0x2079u64) || u == 0xB9u64 || u == 0xB2u64 || u == 0xB3u64;
+        let is_sub = u >= 0x2080u64 && u <= 0x2089u64;
+        if !is_sup && !is_sub { return false }
+    }
+    true
+}
+
+/// Expand keypad pair tokens to the full pair (reference pair buttons insert
+/// "()", "[]", or "||" with the caret between the brackets).
+pub fn pair_token_expansion(token: str) -> str {
+    if token == "( )" { return "()" }
+    if token == "[ ]" { return "[]" }
+    if token == "| |" { return "||" }
+    token.clone()
 }
 
 priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
@@ -1332,10 +1510,24 @@ priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
     clear_edit_stacks(mut s)
     // Chronological order (oldest first), matching the reference and the
     // shared state.json history schema; the view anchors the newest row at
-    // the bottom and Alt+Left/Right index this same vector.
-    s.history.push((expr.clone(), out))
+    // the bottom and Alt+Left/Right index this same vector. Engine rows keep
+    // the compact value so results re-render live on format/pref changes.
+    let hist_echo = normalize_echo(expr.clone(), s.group)
+    if s.mode == 4u32 {
+        s.history.push(HistoryRow {
+            echo: hist_echo,
+            fallback: out.clone(),
+        })
+    } else {
+        let compact = to_compact(ev.val)
+        s.history.push(HistoryRow {
+            echo: hist_echo,
+            payload: compact,
+            handle: ev.val,
+        })
+    }
     while s.history.len() > 100u64 {
-        let _ = try { s.history.remove(0u64)? } catch { std.NotFound { .. } => ("", "") }
+        let _ = try { s.history.remove(0u64)? } catch { std.NotFound { .. } => HistoryRow {} }
     }
     s.history_idx = -1i64
     s.history_sel = -1i32
@@ -1435,6 +1627,10 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
             s.result = ""
             s.status = ""
             s.after_result = false
+            s.super_mode = false
+            s.sub_mode = false
+            s.undo_stack.clear()
+            s.redo_stack.clear()
         }
     } else if action == "back" || action == "conv_bs" {
         if s.mode == 4u32 {
@@ -1478,6 +1674,7 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
         s.base = base_radix(next)
         s.status = BASE_NAMES[next.to_u64()].clone()
         refresh_pad(mut s)
+        refresh_format_views(mut s)
         persist_state(s)
     } else if action == "base-bin" || action == "base-oct" || action == "base-dec" || action == "base-hex" {
         let idx = if action == "base-bin" { 2u32 } else if action == "base-oct" { 3u32 }
@@ -1485,13 +1682,14 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
         s.base = base_radix(idx)
         s.status = BASE_NAMES[idx.to_u64()].clone()
         refresh_pad(mut s)
+        refresh_format_views(mut s)
         persist_state(s)
     } else if action == "super" {
-        insert_calc_token(mut s, "^")
-        if s.mode == 4u32 { update_conversion(mut s) }
+        s.super_mode = !s.super_mode
+        s.sub_mode = false
     } else if action == "sub" {
-        insert_calc_token(mut s, "_")
-        if s.mode == 4u32 { update_conversion(mut s) }
+        s.sub_mode = !s.sub_mode
+        s.super_mode = false
     } else if action == "conv_swap" {
         conv_swap_units(mut s)
         persist_state(s)
@@ -1618,6 +1816,8 @@ priv fn hidden_actions(s: State) -> Vec<adw.app.MenuItem> {
     items.push(adw.app.MenuItem { label: "Formula Submit", action: "formula-submit", accel: "" })
     items.push(adw.app.MenuItem { label: "Conversion Picker Selection", action: "conv-pick", accel: "" })
     items.push(adw.app.MenuItem { label: "History Last Result Recall", action: "hist-recall", accel: "" })
+    items.push(adw.app.MenuItem { label: "Arm Superscript Input", action: "arm-super", accel: "" })
+    items.push(adw.app.MenuItem { label: "Arm Subscript Input", action: "arm-sub", accel: "" })
     let fns = function_catalog()
     let hi: u64 = 0u64
     while hi < fns.len() {
@@ -1775,15 +1975,16 @@ priv fn draw_pad(s: State, mut v: adw.app.View<Msg>) {
 /// Scrollable, clickable history. Rows are stored chronologically and shown
 /// oldest-first; the listbox bottom-anchors short histories (valign End) and
 /// scrolls for long ones, exactly like the reference history_scroll/list.
-priv fn draw_history_surface(s: State, mut v: adw.app.View<Msg>) {
+priv fn draw_history_surface(s: State, mut v: adw.app.View<Msg>) needs { Num } {
     v.scroll("history_scroll") { mut v =>
         v.listbox("history_list", .Single, s.history_sel, { i => .HistoryRow { index: i } }) { mut v =>
             let total = s.history.len()
             let k: u64 = 0u64
             while k < total {
                 let h = s.history[k].clone()
+                let res = history_result(h.clone(), s)
                 v.hbox("hist_${k}", 8i32) { mut v =>
-                    v.label("hist_echo_${k}", h.0.clone())
+                    v.label("hist_echo_${k}", h.echo.clone())
                     v.css("history-echo")
                     v.hexpand(true)
                     v.xalign(0.0f32)
@@ -1791,13 +1992,13 @@ priv fn draw_history_surface(s: State, mut v: adw.app.View<Msg>) {
                     v.label("hist_eq_${k}", "=")
                     v.css("history-eq")
                     v.xalign(0.5f32)
-                    v.label("hist_res_${k}", h.1.clone())
+                    v.label("hist_res_${k}", res.clone())
                     v.css("history-result")
                     v.hexpand(true)
                     v.xalign(1.0f32)
                 }
                 v.css("history-row")
-                v.tooltip("${h.0} = ${h.1}")
+                v.tooltip("${h.echo} = ${res}")
                 k += 1u64
             }
         }
@@ -1808,7 +2009,7 @@ priv fn draw_history_surface(s: State, mut v: adw.app.View<Msg>) {
     v.vexpand(true)
 }
 
-priv fn draw_calculator(s: State, mut v: adw.app.View<Msg>) {
+priv fn draw_calculator(s: State, mut v: adw.app.View<Msg>) needs { Num } {
     v.vbox("display_card", 0i32) { mut v =>
         draw_history_surface(s, mut v)
         if !s.result.is_empty() {
@@ -2399,6 +2600,9 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) needs { RadixSys, Num } {
     v.shortcut("open-menu", "F10", .OpenMenu)
     if s.mode == 4u32 {
         v.shortcut("clear-entry", "Escape", .Action { action: "clear" })
+        // The Conversion primary menu drops Clear History, but the reference
+        // window action/accelerator remains active (hidden history clears).
+        v.shortcut("clear-history", "<Control>Escape", .ClearHistory)
     }
     v.shortcut("factorize-entry", "<Control>f", .Action { action: "factor" })
     v.shortcut("quit-app", "<Control>q", .Action { action: "quit" })
@@ -2468,18 +2672,33 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                     else if token == "| |" { "abs(" }
                     else { token.clone() }
                 let fresh = s.after_result && is_fresh_token(token.clone())
+                let expanded = pair_token_expansion(token.clone())
+                let was_pair = expanded != token
+                let armed = s.super_mode || s.sub_mode
+                let mapped = if armed && token_all_ascii_digits(expanded.clone()) {
+                    map_script_token(expanded.clone(), s.super_mode)
+                } else {
+                    if armed { s.super_mode = false; s.sub_mode = false }
+                    expanded.clone()
+                }
                 if fresh {
                     // Fresh-start clears the edit log; the replacement token
                     // is not recorded as an undoable edit (reference entry.rs).
                     clear_edit_stacks(mut s)
-                    s.entry = actual.clone()
+                    s.entry = mapped.clone()
                     s.after_result = false
                 } else {
                     let old = s.entry.clone()
                     let pos = char_count(old)
-                    s.entry.push(actual.clone())
-                    record_edit_op(mut s, EditOp.Insert { pos: pos, text: actual })
+                    s.entry.push(mapped.clone())
+                    record_edit_op(mut s, EditOp.Insert { pos: pos, text: mapped })
                     s.after_result = false
+                }
+                if was_pair {
+                    let n = char_vec(s.entry.clone()).len()
+                    let pos = if n > 0u64 { (n - 1u64).to_i64() } else { 0i64 }
+                    s.caret_nonce += 1u64
+                    RadixSys.request_caret(pos, s.caret_nonce)
                 }
             }
         }
@@ -2541,6 +2760,15 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
         }
         .EntryChanged { text } => {
             if text != s.entry {
+                if (s.super_mode || s.sub_mode)
+                    && text.len() > s.entry.len()
+                    && text.starts_with(s.entry.clone()) {
+                    let added = text[s.entry.len()..text.len()].clone()
+                    if !text_is_script_digits(added) && !token_all_ascii_digits(added) {
+                        s.super_mode = false
+                        s.sub_mode = false
+                    }
+                }
                 if s.mode == 4u32 {
                     // Conversion entries route through .ConvEntry.
                 } else {
@@ -2587,6 +2815,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                 let fi = format_index_of_action(action.clone())
                 if fi >= 0i32 {
                     s.format_id = fi.to_u32()
+                    refresh_format_views(mut s)
                     persist_state(s)
                 } else if action == "theme-system" || action == "theme-light" || action == "theme-dark" {
                     let idx = if action == "theme-light" { 1u32 } else if action == "theme-dark" { 2u32 } else { 0u32 }
@@ -2675,11 +2904,19 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                     }
                 } else if action == "conv-pick" {
                     apply_conv_pick(mut s)
+                } else if action == "arm-super" {
+                    s.super_mode = true
+                    s.sub_mode = false
+                } else if action == "arm-sub" {
+                    s.sub_mode = true
+                    s.super_mode = false
                 } else if action == "pref-dec-inc" {
                     if s.decimals < 15u32 { s.decimals += 1u32 }
+                    refresh_format_views(mut s)
                     persist_state(s)
                 } else if action == "pref-dec-dec" {
                     if s.decimals > 0u32 { s.decimals -= 1u32 }
+                    refresh_format_views(mut s)
                     persist_state(s)
                 } else if action == "pref-bitpct-inc" {
                     if s.bit_flip_percent < 100u32 { s.bit_flip_percent += 1u32 }
@@ -2691,9 +2928,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                     persist_state(s)
                 } else if action == "pref-trailing-toggle" {
                     s.trailing = !s.trailing
+                    refresh_format_views(mut s)
                     persist_state(s)
                 } else if action == "pref-group-toggle" {
                     s.group = !s.group
+                    refresh_format_views(mut s)
                     persist_state(s)
                 } else if action == "pref-math-toggle" {
                     s.math_fixes = !s.math_fixes
@@ -2788,23 +3027,28 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
         .SetBase { index } => {
             s.base = base_radix(index)
             refresh_pad(mut s)
+            refresh_format_views(mut s)
             persist_state(s)
         }
         .SetFormat { index } => {
             s.format_id = index
+            refresh_format_views(mut s)
             persist_state(s)
         }
         .SetDecimals { value } => {
             let d = value.to_i32()
             s.decimals = if d < 0i32 { 0u32 } else if d > 15i32 { 15u32 } else { d.to_u32() }
+            refresh_format_views(mut s)
             persist_state(s)
         }
         .SetTrailing { value } => {
             s.trailing = value
+            refresh_format_views(mut s)
             persist_state(s)
         }
         .SetGroup { value } => {
             s.group = value
+            refresh_format_views(mut s)
             persist_state(s)
         }
         .SetScheme { index } => {
@@ -3034,7 +3278,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.sys.Stdio, std.sys.Env } fails { g
             i += 1u64
         }
     }
-    let st = State.init()
+    let st = provide { Num } { State.init() }
     if !mode_arg.is_empty() { st.mode = mode_from_name(mode_arg.clone()) }
     if !entry_arg.is_empty() {
         st.entry = entry_arg.clone()
@@ -3237,13 +3481,29 @@ test "ui_views_headless" {
 
         // Clickable history list + Alt cycling surface are present in Basic.
         app.state.mode = 0u32
-        app.state.history = [("1+1", "2"), ("2+2", "4")]
+        app.state.history = decode_history([("1+1", "E:2/1"), ("2+2", "E:4/1")])
+        app.state.format_id = 0u32
         refresh_pad(mut app.state)
         let _ = app.render(draw)?
         assert adw.app.TestControl.find_key("history_list") is .Some(_)
         assert adw.app.TestControl.find_key("history_scroll") is .Some(_)
-        assert adw.app.TestControl.find_key("hist_0") is .Some(_)
-        assert adw.app.TestControl.find_key("hist_1") is .Some(_)
+        let hist0 = adw.app.TestControl.find_key("hist_0")
+        assert hist0 is .Some(w) && w.tooltip == "1+1 = 2"
+        let hist1 = adw.app.TestControl.find_key("hist_1")
+        assert hist1 is .Some(w) && w.tooltip == "2+2 = 4"
+        assert adw.app.TestControl.find_key("hist_res_1") is .Some(l) && l.text == "4"
+        // Live history re-render when the format changes (new widget text +
+        // tooltip follow the new format without touching the stored echo).
+        let q = evaluate("1÷3", Env {})
+        assert q.ok
+        app.state.history = [HistoryRow { echo: "1÷3", payload: "E:1/3", handle: q.val }]
+        app.state.format_id = 2u32
+        let _ = app.render(draw)?
+        let sci_res = adw.app.TestControl.find_key("hist_res_0")
+        assert sci_res is .Some(l) && l.text.starts_with("3.333333")
+        let tooltip = adw.app.TestControl.find_key("hist_0")
+        assert tooltip is .Some(w) && w.tooltip.starts_with("1÷3 = 3.333333")
+        app.state.format_id = 0u32
 
         // Keyboard mode: wide title, empty keypad, entry still shown.
         app.state.mode = 5u32
@@ -3332,6 +3592,81 @@ test "history_cycle_index_matches_reference" {
     assert cycle_history_index(2i64, false, 3u64) == 1i64
     assert cycle_history_index(1i64, false, 3u64) == 0i64
     assert cycle_history_index(0i64, false, 3u64) == -1i64
+}
+
+test "history_live_rerender_and_entry_echo" {
+    provide { Num } {
+        let ev = evaluate("1÷3", Env {})
+        assert ev.ok
+        let row = HistoryRow {
+            echo: "1÷3"
+            payload: to_compact(ev.val)
+            handle: ev.val
+        }
+        assert history_row_text(row.clone(), 0u32, 9u32, false, false, 10u32) == "0.333333333"
+        assert history_row_text(row.clone(), 2u32, 9u32, false, false, 10u32).starts_with("3.333333")
+        assert history_row_text(row.clone(), 0u32, 2u32, false, false, 10u32) == "0.33"
+        let ev2 = evaluate("1234+0", Env {})
+        assert ev2.ok
+        let row2 = HistoryRow { echo: "1234+0", payload: to_compact(ev2.val), handle: ev2.val }
+        assert history_row_text(row2.clone(), 0u32, 9u32, false, true, 10u32) == "1,234"
+        assert history_row_text(row2.clone(), 0u32, 9u32, false, false, 16u32) == "4D2"
+        // The result shown in the entry re-renders after a format change.
+        let st = State {}
+        st.entry = "0.333333333"
+        st.after_result = true
+        st.history.push(row)
+        st.format_id = 2u32
+        refresh_format_views(mut st)
+        assert st.entry.starts_with("3.333333")
+        // Conversion-expression rows keep f64 compact values.
+        let conv = history_row_from_payload("11+2", "conv:13.5")
+        assert conv.is_conv && conv.conv_value == 13.5
+        assert history_row_text(conv, 0u32, 9u32, false, false, 10u32) == "13.5"
+        // Old rendered-text payloads still render via fallback.
+        let old = history_row_from_payload("2+2", "4")
+        assert old.handle == 0i64 && old.fallback == "4"
+        assert history_row_text(old, 0u32, 9u32, false, false, 10u32) == "4"
+    }
+}
+
+test "localized_conversion_popover_placeholder" {
+    let st = State {}
+    st.lang = 1u32
+    let pl = conv_sync_data(st)
+    assert pl.contains("S\tSzukaj...\n")
+    let en = State {}
+    assert conv_sync_data(en).contains("S\tSearch...\n")
+    // Currency unit lists are name-alphabetical (reference D44).
+    let units = category_units(2u32)
+    assert units.len() > 10u64 && units[0u64] == "Afghan Afghani"
+    assert lower_ascii(units[0u64].clone()) < lower_ascii(units[1u64].clone())
+}
+
+test "script_modes_pairs_and_tooltips" {
+    assert pair_token_expansion("( )") == "()"
+    assert pair_token_expansion("[ ]") == "[]"
+    assert pair_token_expansion("| |") == "||"
+    assert pair_token_expansion("sin(") == "sin("
+    assert map_script_token("12", true) == "¹²"
+    assert map_script_token("39", false) == "₃₉"
+    assert token_all_ascii_digits("123") && !token_all_ascii_digits("1a") && !token_all_ascii_digits("")
+    assert text_is_script_digits("¹²³") && !text_is_script_digits("¹a")
+    // Keypad tooltips are localized and action-specific.
+    assert keypad_tooltip(0u32, "clear", "C") == "Clear Display [Escape]"
+    assert keypad_tooltip(0u32, "equals", "=") == "Calculate [=]"
+    assert keypad_tooltip(0u32, "conv_swap", "⇅") == "Swap Units"
+    assert keypad_tooltip(0u32, "conv_slot", "ⓘ") == "Exchange Rate Details"
+    assert keypad_tooltip(1u32, "", "×") == "Mnożenie [*]"
+    let st = State {}
+    refresh_pad(mut st)
+    assert st.pad_rows[0u64].items[0u64].tip == "Clear Display [Escape]"
+    assert st.pad_rows[4u64].items[3u64].tip == "Square Root [Ctrl+R]"
+    // Pair/digit tokens on the basic pad match the reference tokens.
+    assert st.pad_rows[4u64].items[3u64].token == "√"
+    assert st.pad_rows[2u64].items[4u64].token == "( )"
+    let adv = keypad(1u32, false, 10u32, 7u32, "", 0u32, 64u32)
+    assert adv[0u64].items[4u64].token == "⁻¹"
 }
 
 test "caret_restore_and_char_backspace" {
