@@ -131,8 +131,8 @@ fn advanced_rows(inverse: bool, lang: u32) -> Vec<PadRow> {
             tok("kp_i", "i", "i", "radix-btn")
             act("kp_factor", "a×b", "factor", "radix-btn")
             digit("0"), tok("kp_dot", ".", ".", "radix-btn")
-            act("kp_vars", "x", "vars", "radix-btn")
-            act("kp_fx", "f(x)", "fx", "radix-btn")
+            act("kp_vars", "x  ⌄", "vars", "radix-btn")
+            act("kp_fx", "f(x)  ⌄", "fx", "radix-btn")
         ] }
     ]
 }
@@ -177,8 +177,8 @@ fn financial_rows(inverse: bool, lang: u32) -> Vec<PadRow> {
             act("fin_Term", tr(lang, "Term"), "formula:Term", "radix-btn formula")
             act("kp_cc", tr(lang, "Currency Conversion"), "currency_conv", "radix-btn wide")
             digit("0"), tok("kp_dot", ".", ".", "radix-btn")
-            act("kp_vars", "x", "vars", "radix-btn")
-            act("kp_fx", "f(x)", "fx", "radix-btn")
+            act("kp_vars", "x  ⌄", "vars", "radix-btn")
+            act("kp_fx", "f(x)  ⌄", "fx", "radix-btn")
         ] }
     ]
 }
@@ -239,12 +239,12 @@ fn programming_rows(inverse: bool, lang: u32, base: u32, word_bits: u32) -> Vec<
             equals_btn()
         ] }
         PadRow { items: [
-            act("kp_base", base_lbl.clone(), "base", "radix-btn")
-            act("kp_word", word_lbl.clone(), "word", "radix-btn")
+            act("kp_base", "${base_lbl}  ⌄", "base", "radix-btn")
+            act("kp_word", "${word_lbl}  ⌄", "word", "radix-btn")
             act("kp_charcode", "á", "charcode", "radix-btn")
             digit("0"), tok("kp_dot", ".", ".", "radix-btn")
-            act("kp_vars", "x", "vars", "radix-btn")
-            act("kp_fx", "f(x)", "fx", "radix-btn")
+            act("kp_vars", "x  ⌄", "vars", "radix-btn")
+            act("kp_fx", "f(x)  ⌄", "fx", "radix-btn")
         ] }
     ]
 }

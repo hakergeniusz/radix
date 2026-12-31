@@ -26,9 +26,20 @@ const SUP_DIGITS: [str; 10] = ["⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "�
 const SUB_DIGITS: [str; 10] = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"]
 
 const RADIX_CSS: str = "
+@define-color error_color #c30000;
+.main-header {
+    background: #ffffff;
+    box-shadow: none;
+    border-bottom: 1px solid rgba(0,0,0,0.12);
+}
+.title-mode-btn label {
+    font-weight: 700;
+    font-size: 15px;
+}
 .display-card {
-    background: @card_bg_color;
+    background: #ffffff;
     border-radius: 12px;
+    padding: 0;
 }
 .display-card.flush {
     border-radius: 0;
@@ -37,23 +48,21 @@ const RADIX_CSS: str = "
     border-radius: 0;
 }
 .entry-strip {
-    background: alpha(@window_fg_color, 0.06);
-    border-top: 1px solid alpha(@window_fg_color, 0.12);
+    background: #f2f2f3;
+    border: none;
     border-radius: 0 0 12px 12px;
-    min-height: 48px;
-    padding: 2px 6px 2px 12px;
+    padding: 0;
 }
-.entry-text {
-    font-size: 22px;
-    font-weight: 700;
-    padding: 6px 0;
-}
-.entry-strip entry {
+.entry-strip entry,
+.entry-strip entry.entry-text {
     background: transparent;
+    color: inherit;
     border: none;
     box-shadow: none;
-    color: inherit;
-    padding: 0;
+    outline: none;
+    padding: 8px 14px;
+    font-size: 19px;
+    font-weight: 400;
     min-height: 0;
 }
 .entry-strip entry:focus,
@@ -63,24 +72,31 @@ const RADIX_CSS: str = "
     outline: none;
     border: none;
 }
-.entry-strip entry.entry-text {
-    font-size: 22px;
-    font-weight: 700;
+.entry-text {
+    font-size: 19px;
+    font-weight: 400;
+    padding: 8px 14px;
 }
-.result-text {
-    font-size: 17px;
-    font-weight: 700;
-    padding: 0 12px 6px 12px;
+.entry-back {
+    margin-top: 3px;
+    margin-right: 12px;
 }
-.history-scroll {
-    background: transparent;
+.radix-line {
+    color: #8d8d92;
+    font-size: 13px;
+    padding: 0 14px;
+    min-height: 28px;
 }
+.history-scroll,
 .history-list {
     background: transparent;
 }
+.history-list.has-rows {
+    border-bottom: 1px solid rgba(0,0,0,0.15);
+}
 .history-list row {
     background: transparent;
-    border-top: 1px solid alpha(@window_fg_color, 0.12);
+    border-top: 1px solid rgba(0,0,0,0.15);
     padding: 0;
     min-height: 0;
 }
@@ -103,33 +119,49 @@ const RADIX_CSS: str = "
 }
 .history-eq {
     font-size: 14px;
-    color: alpha(@window_fg_color, 0.55);
+    color: #8d8d92;
 }
 .history-result {
     font-size: 19px;
     font-weight: 700;
 }
+.result-text {
+    font-size: 17px;
+    font-weight: 700;
+    padding: 0 12px 6px 12px;
+}
 .status-line {
     padding: 2px 12px;
 }
 .radix-btn {
-    background: alpha(@window_fg_color, 0.10);
+    background: #e6e6e7;
     border-radius: 7px;
     font-size: 15px;
-    padding: 0 4px;
-    min-height: 42px;
+    padding: 0;
+    min-height: 0;
     transition: background-color 150ms ease-out, background-image 150ms ease-out;
 }
+menubutton.radix-btn > button {
+    padding: 0;
+    min-width: 0;
+    min-height: 0;
+}
 .radix-btn:hover {
-    background: alpha(@window_fg_color, 0.16);
+    background: #c8c8ca;
 }
 .radix-btn:active {
-    background: alpha(@window_fg_color, 0.24);
+    background: #b4b4b7;
 }
 .radix-btn.digit {
-    background: alpha(@window_fg_color, 0.18);
+    background: #d2d2d4;
     font-size: 17px;
     font-weight: 700;
+}
+.radix-btn.digit:hover {
+    background-image: linear-gradient(alpha(white,0.06), alpha(white,0.06));
+}
+.radix-btn.digit:active {
+    background-image: linear-gradient(alpha(black,0.13), alpha(black,0.13));
 }
 .radix-btn.equals {
     background: @accent_bg_color;
@@ -138,24 +170,68 @@ const RADIX_CSS: str = "
     font-weight: 700;
 }
 .radix-btn.equals:hover {
-    background-image: linear-gradient(alpha(black, 0.10), alpha(black, 0.10));
+    background-image: linear-gradient(alpha(black,0.10), alpha(black,0.10));
 }
 .radix-btn.equals:active {
-    background-image: linear-gradient(alpha(black, 0.20), alpha(black, 0.20));
+    background-image: linear-gradient(alpha(black,0.20), alpha(black,0.20));
 }
 .radix-btn.inverse-toggle {
-    background: alpha(@accent_bg_color, 0.18);
-    color: @accent_color;
+    background: #e6e6e7;
+    color: #c2478a;
+    border-radius: 6px;
+    font-size: 15px;
+    padding: 0;
+    min-width: 62px;
+    min-height: 40px;
+}
+.radix-btn.inverse-toggle:hover {
+    background-image: linear-gradient(alpha(white,0.06), alpha(white,0.06));
 }
 .radix-btn.inverse-toggle:checked {
     background: @accent_bg_color;
     color: @accent_fg_color;
 }
 .radix-btn.formula {
-    font-size: 14px;
+    font-size: 15px;
+}
+.radix-fx-btn,
+.radix-vars-btn {
+    background: #d4d4d5;
+}
+.radix-fx-btn:hover,
+.radix-vars-btn:hover {
+    background: #c8c8ca;
+}
+.radix-btn.empty-slot {
+    opacity: 0.35;
+}
+.radix-btn.bold-label {
+    font-weight: 700;
+}
+.bit-panel {
+    padding: 12px 19px 13px 19px;
+    border-top: 1px solid rgba(0,0,0,0.15);
+}
+.bit-cell {
+    font-weight: 700;
+    font-size: 11px;
+    min-width: 11px;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+}
+.bit-cell:hover {
+    background: alpha(currentColor, 0.08);
+}
+.bit-index {
+    color: #8d8d92;
+    font-size: 11px;
 }
 .conv-pane {
-    background: alpha(@window_fg_color, 0.045);
+    background: #e9e9eb;
 }
 .conv-value {
     font-size: 26px;
@@ -167,8 +243,10 @@ entry.conv-value {
     border: none;
     box-shadow: none;
     outline: none;
-    padding: 0;
+    padding: 0 0 8px 0;
     min-height: 0;
+    font-size: 26px;
+    font-weight: 700;
 }
 .conv-target {
     color: inherit;
@@ -180,14 +258,12 @@ button.conv-select {
     outline: none;
     padding: 2px 4px;
     min-height: 0;
-    font-size: 15px;
-    font-weight: 700;
     border-radius: 6px;
 }
 button.conv-select:hover {
     background: alpha(currentColor, 0.07);
 }
-button.conv-select label {
+button.conv-select > label {
     font-size: 15px;
     font-weight: 700;
 }
@@ -205,17 +281,23 @@ button.conv-select label {
 .help-header {
     margin-top: 10px;
 }
-.radix-btn.empty-slot {
-    opacity: 0.35;
-}
 .fx-row {
     min-height: 32px;
 }
 .help-topic {
     padding: 4px 2px;
 }
+entry.error-entry,
+entry.error-entry > text {
+    color: #c30000;
+}
+entry.error-entry > text > selection,
+entry.error-entry > text > selection:focus-within {
+    background-color: #f6bbbe;
+    color: #c30000;
+}
 .error-message {
-    color: @error_color;
+    color: #c30000;
     font-size: 12px;
 }
 "
@@ -240,6 +322,7 @@ pub extern service RadixSys {
     fn conv_edit_state(hint: i32, out: [u8]) -> i64 = "blood_radix_conv_edit_state"
     fn request_conv_caret(row: i32, pos: i64, nonce: u64) = "blood_radix_request_conv_caret"
     fn set_input_modes(super_mode: i32, sub_mode: i32) = "blood_radix_set_input_modes"
+    fn select_error_range(start: i64, end: i64) = "blood_radix_select_error_range"
 }
 
 /// One stored history row. `echo` is fixed text (normalized at creation);
@@ -284,6 +367,10 @@ pub struct State {
     pub color_scheme: u32 = 0u32
     pub lang: u32 = 0u32
     pub status: str = ""
+    pub error_active: bool = false
+    pub error_msg: str = ""
+    pub error_sel_start: i64 = -1i64
+    pub error_sel_end: i64 = -1i64
     pub dialog_kind: u32 = 0u32
     pub dialog_id: str = ""
     pub dialog_title: str = ""
@@ -309,6 +396,7 @@ pub struct State {
     pub fav_query: str = ""
     pub undo_stack: Vec<EditOp> = []
     pub redo_stack: Vec<EditOp> = []
+    pub undo_initial: bool = true
     pub native: bool = false
     pub after_result: bool = false
     /// Superscript/subscript input modes armed by ↑n / ↓n / Ctrl+E
@@ -420,12 +508,14 @@ priv fn mode_to_name(mode: u32) -> str {
 }
 
 priv fn mode_width(mode: u32) -> i32 {
-    // Narrow modes request 370 outer px: GTK4/X11 CSD reserves ~10px of the
-    // default size for borders/shadow, leaving 360 content px, which is the
-    // AdwPreferencesDialog minimum and matches the reference's measured
-    // ~370px narrow window (docs/11 §1). Requesting 360 left 350 content and
-    // forced the old Preferences open/close resize dance.
-    if mode == 0u32 || mode == 4u32 { 370i32 } else { 700i32 }
+    // Match the reference X11 window geometry: the narrow modes map to a
+    // 360px outer window (350px content after the 10px CSD shadow) and the
+    // wide modes to a 710px outer window (700px content, the exact width of
+    // the ten-column keypad grid + margins). GTK4/X11 adds the 10px shadow
+    // margins around the requested default size.
+    if mode == 0u32 || mode == 4u32 { return 360i32 }
+    if mode == 5u32 { return 700i32 }
+    710i32
 }
 
 priv fn mode_title(lang: u32, mode: u32) -> str {
@@ -554,6 +644,9 @@ priv fn refresh_pad(mut s: State) {
             let btn = rows[r].items[c].clone()
             if btn.tip.is_empty() {
                 rows[r].items[c].tip = keypad_tooltip(s.lang, btn.action.clone(), btn.label.clone())
+            }
+            if s.mode == 4u32 && btn.label == "." {
+                rows[r].items[c].tip = tr(s.lang, "Decimal Point")
             }
             if btn.action == "angle" {
                 let lbl = if s.angle == 1u32 { "Rad" } else if s.angle == 2u32 { "Grad" } else { "Deg" }
@@ -874,7 +967,7 @@ priv fn help_dialog_data(lang: u32) -> str {
         "Logarithms", "Modulus Division", "Trigonometry", "Variables and Constants"]
     let b = std.bytes.Bytes.new()
     b.push_str("T\t${tr(lang, "Radix Help")}\n")
-    b.push_str("P\t${tr(lang, "Search")}\n")
+    b.push_str("P\t\n")
     b.push_str("S\t${tr(lang, "User Interface")}\n")
     let i: u64 = 0u64
     while i < 4u64 {
@@ -979,10 +1072,6 @@ priv fn menu_labels(lang: u32) -> str {
     b.push_str("${tr(lang, "Keyboard Shortcuts")}\n")
     b.push_str("${tr(lang, "Help")}\n")
     b.push_str("${tr(lang, "About Calculator")}\n")
-    b.push_str("${tr(lang, "Theme")}\n")
-    b.push_str("${tr(lang, "System")}\n")
-    b.push_str("${tr(lang, "Light")}\n")
-    b.push_str("${tr(lang, "Dark")}\n")
     let mi: u64 = 0u64
     while mi < 6u64 {
         b.push_str("${mode_title(lang, mi.to_u32())}\n")
@@ -1120,17 +1209,20 @@ priv fn native_resize(mode: u32) needs { RadixSys } {
 }
 
 priv fn clear_edit_stacks(mut s: State) {
+    s.undo_initial = false
     s.undo_stack.clear()
     s.redo_stack.clear()
 }
 
 priv fn record_edit_op(mut s: State, op: EditOp) {
+    s.undo_initial = false
     s.undo_stack.push(op.clone())
     s.redo_stack.clear()
 }
 
 priv fn record_edit_diff(mut s: State, old: str, new: str) {
     if old == new { return }
+    s.undo_initial = false
     let ops = diff_edit_ops(old, new)
     let i: u64 = 0u64
     while i < ops.len() {
@@ -1252,6 +1344,10 @@ priv fn load_history_position(mut s: State, pos: i64) -> i64 {
     s.result = ""
     s.status = ""
     s.after_result = false
+    s.error_active = false
+    s.error_msg = ""
+    s.error_sel_start = -1i64
+    s.error_sel_end = -1i64
     s.undo_stack.clear()
     s.redo_stack.clear()
     char_vec(s.entry.clone()).len().to_i64()
@@ -1272,6 +1368,7 @@ priv fn history_recall(mut s: State) -> i64 needs { Num } {
 }
 
 priv fn undo_entry(mut s: State) -> i64 {
+    s.undo_initial = false
     if s.undo_stack.is_empty() { return -1i64 }
     let op = try { s.undo_stack.pop()? }
         catch { std.NotFound { .. } => return -1i64 }
@@ -1283,6 +1380,7 @@ priv fn undo_entry(mut s: State) -> i64 {
 }
 
 priv fn redo_entry(mut s: State) -> i64 {
+    s.undo_initial = false
     if s.redo_stack.is_empty() { return -1i64 }
     let op = try { s.redo_stack.pop()? }
         catch { std.NotFound { .. } => return -1i64 }
@@ -1293,14 +1391,45 @@ priv fn redo_entry(mut s: State) -> i64 {
     caret_after_redo(op).to_i64()
 }
 
+pub fn resolve_lang_code(app_lang: str, language: str, lc_all: str, lc_messages: str, lang: str) -> u32 {
+    // Gettext-style resolution ported from src/i18n.rs detect():
+    // RADIX_LANG > (LANGUAGE unless effective locale is C/POSIX) > effective
+    // locale of LC_ALL > LC_MESSAGES > LANG. C/POSIX disables translations.
+    if !app_lang.trim().is_empty() { return lang_from_code(app_lang.trim()) }
+    let effective = lc_all.trim().clone()
+    if effective.is_empty() {
+        let m = lc_messages.trim().clone()
+        if !m.is_empty() { effective = m }
+    }
+    if effective.is_empty() {
+        let l = lang.trim().clone()
+        if !l.is_empty() { effective = l }
+    }
+    let is_c = effective.is_empty() || effective == "C" || effective == "POSIX"
+    if !is_c {
+        let parts = language.split(":")
+        let pi: u64 = 0u64
+        while pi < parts.len() {
+            let code = parts[pi].clone().trim()
+            if !code.is_empty() {
+                let langid = lang_from_code(code)
+                if langid != 0u32 { return langid }
+            }
+            pi += 1u64
+        }
+    }
+    if !effective.is_empty() { return lang_from_code(effective) }
+    0u32
+}
+
+priv fn env_or_empty(key: str) -> str needs { std.sys.Env } {
+    let v = std.sys.Env.var_non_empty(key)
+    if v is .Some(s) { return s } else { "" }
+}
+
 priv fn detect_lang() -> u32 needs { std.sys.Env } {
-    choose_lang(
-        std.sys.Env.var_non_empty("RADIX_LANG"),
-        std.sys.Env.var_non_empty("LANGUAGE"),
-        std.sys.Env.var_non_empty("LC_ALL"),
-        std.sys.Env.var_non_empty("LC_MESSAGES"),
-        std.sys.Env.var_non_empty("LANG"),
-    )
+    resolve_lang_code(env_or_empty("RADIX_LANG"), env_or_empty("LANGUAGE"),
+        env_or_empty("LC_ALL"), env_or_empty("LC_MESSAGES"), env_or_empty("LANG"))
 }
 
 pub fn State.init() -> State needs { std.sys.Fs, std.sys.Env, Num } {
@@ -1523,6 +1652,34 @@ pub fn pair_token_expansion(token: str) -> str {
     token.clone()
 }
 
+priv fn clear_error(mut s: State) {
+    if s.error_active || !s.error_msg.is_empty() || s.error_sel_start >= 0i64 {
+        s.error_active = false
+        s.error_msg = ""
+        s.error_sel_start = -1i64
+        s.error_sel_end = -1i64
+    }
+}
+
+priv fn byte_to_char_pos(text: str, byte: u64) -> u64 {
+    let n = text.len()
+    let b = if byte > n { n } else { byte }
+    let i: u64 = 0u64
+    let count: u64 = 0u64
+    while i < b && i < n {
+        if (text.byte(i) & 0xC0u8) != 0x80u8 { count += 1u64 }
+        i += 1u64
+    }
+    count
+}
+
+priv fn error_prose(code: u32, lang: u32) -> str {
+    if code == 2u32 { return tr(lang, "Division by zero is undefined") }
+    if code == 3u32 { return tr(lang, "Tangent is undefined for angles that are multiples of π (180°) from π/2 (90°)") }
+    if code == 1u32 { return tr(lang, "Malformed expression") }
+    ""
+}
+
 priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num, RadixSys } {
     if s.mode == 4u32 {
         update_conversion(mut s)
@@ -1537,13 +1694,29 @@ priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num, RadixSys } {
     let env_copy = s.env.clone()
     let ev = evaluate(expr, env_copy)
     if !ev.ok {
-        s.result = if ev.err.is_empty() { "Error" } else { ev.err.clone() }
+        s.result = ""
         s.after_result = false
+        s.error_active = true
+        s.error_msg = error_prose(ev.code, s.lang)
+        let cs = byte_to_char_pos(expr.clone(), ev.es)
+        let ce = byte_to_char_pos(expr.clone(), ev.ee)
+        if ce > cs {
+            s.error_sel_start = cs.to_i64()
+            s.error_sel_end = ce.to_i64()
+        } else {
+            s.error_sel_start = -1i64
+            s.error_sel_end = -1i64
+        }
+        RadixSys.select_error_range(s.error_sel_start, s.error_sel_end)
         return
     }
     s.env = ev.env
     let out = display_value(ev.val, s)
     s.result = ""
+    s.error_active = false
+    s.error_msg = ""
+    s.error_sel_start = -1i64
+    s.error_sel_end = -1i64
     s.entry = out.clone()
     s.after_result = true
     let end_pos = char_count(out.clone())
@@ -1773,6 +1946,7 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
         } else {
             // show_input("") replaces the buffer and clears the edit log.
             clear_edit_stacks(mut s)
+            clear_error(mut s)
             s.entry = ""
             s.result = ""
             s.status = ""
@@ -1896,6 +2070,28 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
             s.dialog_kind = 7u32
             s.pick_query = ""
         }
+    } else if action.starts_with("toggle-bit-") {
+        let bit = ui_parse_index(action[11u64..action.len()].clone(), 999u64)
+        if bit < 64u64 && bit < s.word_bits.to_u64() {
+            let bits = programming_bits(s)
+            let flipped = !bits[bit]
+            bits[bit] = flipped
+            let val: u64 = 0u64
+            let j: u64 = 0u64
+            while j < 64u64 && j < s.word_bits.to_u64() {
+                if bits[j] { val += (1u64 << j) }
+                j += 1u64
+            }
+            let new_text = to_base(mut val, s.base)
+            clear_edit_stacks(mut s)
+            s.entry = new_text
+            s.after_result = false
+            s.result = ""
+            s.status = ""
+            let pos = char_vec(s.entry.clone()).len().to_i64()
+            s.caret_nonce += 1u64
+            RadixSys.request_caret(pos, s.caret_nonce)
+        }
     } else if action == "factor" {
         let raw = s.entry.trim()
         if raw.is_empty() { return }
@@ -1904,10 +2100,15 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
         if res.ok {
             s.entry = res.text.clone()
             s.result = ""
+            clear_error(mut s)
             s.after_result = true
             clear_edit_stacks(mut s)
         } else {
-            s.result = res.text.clone()
+            s.result = ""
+            s.error_active = false
+            s.error_msg = res.text.clone()
+            s.error_sel_start = -1i64
+            s.error_sel_end = -1i64
         }
         if s.mode == 4u32 { update_conversion(mut s) }
     } else if action == "quit" {
@@ -1965,9 +2166,6 @@ priv fn primary_menu(s: State) -> Vec<adw.app.MenuItem> {
 
 priv fn hidden_actions(s: State) -> Vec<adw.app.MenuItem> {
     let items: Vec<adw.app.MenuItem> = []
-    items.push(adw.app.MenuItem { label: "Theme: System", action: "theme-system", accel: "" })
-    items.push(adw.app.MenuItem { label: "Theme: Light", action: "theme-light", accel: "" })
-    items.push(adw.app.MenuItem { label: "Theme: Dark", action: "theme-dark", accel: "" })
     items.push(adw.app.MenuItem { label: "Dialog Closed", action: "dialog-closed", accel: "" })
     items.push(adw.app.MenuItem { label: "Picker Delete", action: "picker-delete-var", accel: "" })
     items.push(adw.app.MenuItem { label: "Calculator Equals", action: "calc-equals", accel: "" })
@@ -1975,6 +2173,11 @@ priv fn hidden_actions(s: State) -> Vec<adw.app.MenuItem> {
     items.push(adw.app.MenuItem { label: "Favorite Toggle", action: "fav-toggle", accel: "" })
     items.push(adw.app.MenuItem { label: "Rates Refresh", action: "rates-refresh", accel: "" })
     items.push(adw.app.MenuItem { label: "Formula Submit", action: "formula-submit", accel: "" })
+    let cci: u64 = 0u64
+    while cci < 14u64 {
+        items.push(adw.app.MenuItem { label: "Conversion Category ${cci}", action: "conv-cat-${cci}", accel: "" })
+        cci += 1u64
+    }
     items.push(adw.app.MenuItem { label: "Conversion Picker Selection", action: "conv-pick", accel: "" })
     items.push(adw.app.MenuItem { label: "History Last Result Recall", action: "hist-recall", accel: "" })
     items.push(adw.app.MenuItem { label: "Arm Superscript Input", action: "arm-super", accel: "" })
@@ -1989,6 +2192,11 @@ priv fn hidden_actions(s: State) -> Vec<adw.app.MenuItem> {
     while vi < 12u64 {
         items.push(adw.app.MenuItem { label: "Insert Constant ${vi}", action: "insert-var-${vi}", accel: "" })
         vi += 1u64
+    }
+    let hri: u64 = 0u64
+    while hri < 100u64 {
+        items.push(adw.app.MenuItem { label: "History Row ${hri}", action: "hist-row-${hri}", accel: "" })
+        hri += 1u64
     }
     items.push(adw.app.MenuItem { label: "Decimals +", action: "pref-dec-inc", accel: "" })
     items.push(adw.app.MenuItem { label: "Decimals -", action: "pref-dec-dec", accel: "" })
@@ -2020,10 +2228,12 @@ priv fn hidden_actions(s: State) -> Vec<adw.app.MenuItem> {
 }
 
 priv fn pad_button_width(mode: u32, btn: PadBtn) -> i32 {
+    if mode == 0u32 { return 62i32 }
+    if mode == 1u32 { return 64i32 }
     if mode == 2u32 {
         if btn.css.contains("wide") { return 221i32 }
         if btn.action.starts_with("formula:") { return 109i32 }
-        return 0i32
+        return 64i32
     }
     if mode == 3u32 {
         if btn.action == "base" || btn.action == "word" { return 130i32 }
@@ -2036,7 +2246,7 @@ priv fn pad_button_width(mode: u32, btn: PadBtn) -> i32 {
     0i32
 }
 
-priv fn pad_btn(btn: PadBtn, key: str, mode: u32, w_override: i32, h_override: i32, mut v: adw.app.View<Msg>) {
+priv fn pad_btn(btn: PadBtn, key: str, mode: u32, base_radix: u32, w_override: i32, h_override: i32, mut v: adw.app.View<Msg>) {
     let label = btn.label.clone()
     let action = btn.action.clone()
     let btn_css = btn.css.clone()
@@ -2066,21 +2276,140 @@ priv fn pad_btn(btn: PadBtn, key: str, mode: u32, w_override: i32, h_override: i
     }
     v.size_request(if w > 0i32 { w } else { -1i32 }, h)
     if w > 0i32 { v.hexpand(false) } else { v.hexpand(true) }
+    if mode == 3u32 && btn_css.contains("digit") && label.len() == 1u64 {
+        let c = label.byte(0u64)
+        let dv = if c >= 48u8 && c <= 57u8 { (c - 48u8).to_u64() }
+            else if c >= 65u8 && c <= 70u8 { (c - 65u8 + 10u8).to_u64() } else { 0u64 }
+        if dv >= base_radix.to_u64() { v.sensitive(false) }
+    }
 }
 
-priv fn draw_pad_row(items: Vec<PadBtn>, count: u64, row_label: str, mode: u32, mut v: adw.app.View<Msg>) {
+priv fn draw_pad_row(items: Vec<PadBtn>, count: u64, row_label: str, mode: u32, base_radix: u32, mut v: adw.app.View<Msg>) {
     v.hbox("pad_sub_${row_label}", 4i32) { mut v =>
         let c: u64 = 0u64
         while c < count {
-            pad_btn(items[c].clone(), "kp_${row_label}_${c}", mode, 0i32, 0i32, mut v)
+            pad_btn(items[c].clone(), "kp_${row_label}_${c}", mode, base_radix, 0i32, 0i32, mut v)
             c += 1u64
         }
     }
     v.hexpand(true)
 }
 
+priv fn entry_eval_handle(s: State) -> i64 needs { Num } {
+    let text = s.entry.trim()
+    if text.is_empty() { return 0i64 }
+    let env = s.env.clone()
+    env.angle = s.angle
+    env.word_bits = s.word_bits
+    env.base = if s.mode == 3u32 { s.base } else { 10u32 }
+    let ev = evaluate(text, env)
+    if !ev.ok { return 0i64 }
+    ev.val
+}
+
+priv fn radix_line_text(s: State) -> str needs { Num } {
+    let h = entry_eval_handle(s)
+    if h == 0i64 { return "0₈ 0₁₆" }
+    let octv = render_in_base(h, 8u32, 0u32)
+    let hexv = render_in_base(h, 16u32, 0u32)
+    "${octv}₈ ${hexv}₁₆"
+}
+
+priv fn programming_bits(s: State) -> Vec<bool> needs { Num } {
+    let bits: Vec<bool> = []
+    let i: u64 = 0u64
+    while i < 64u64 { bits.push(false); i += 1u64 }
+    let h = entry_eval_handle(s)
+    if h == 0i64 { return bits }
+    let neg = Num.is_negative(h) != 0i32
+    let bin0 = render_in_base(h, 2u32, 0u32)
+    let bin = if bin0.starts_with("−") { bin0[3u64..bin0.len()].clone() } else { bin0.clone() }
+    let n = bin.len()
+    let j: u64 = 0u64
+    while j < n && j < 64u64 {
+        if bin.byte(n - 1u64 - j) == 49u8 { bits[j] = true }
+        j += 1u64
+    }
+    let wb = if s.word_bits > 64u32 { 64u64 } else { s.word_bits.to_u64() }
+    if neg {
+        let k: u64 = 0u64
+        while k < wb { bits[k] = !bits[k]; k += 1u64 }
+        let carry = true
+        let k2: u64 = 0u64
+        while k2 < wb && carry {
+            if bits[k2] { bits[k2] = false } else { bits[k2] = true; carry = false }
+            k2 += 1u64
+        }
+    }
+    let m: u64 = wb
+    while m < 64u64 { bits[m] = false; m += 1u64 }
+    bits
+}
+
+priv fn draw_bit_marker(txt: str, mut v: adw.app.View<Msg>) {
+    v.label("bm_${txt}", txt)
+    v.css("bit-index")
+}
+
+priv fn draw_bit_panel(s: State, mut v: adw.app.View<Msg>) needs { Num } {
+    let bits = programming_bits(s)
+    let wb = s.word_bits
+    let row: u64 = 0u64
+    while row < 2u64 {
+        v.hbox("bit_row_${row}", 14i32) { mut v =>
+            draw_bit_marker(if row == 0u64 { "63" } else { "31" }, mut v)
+            let half: u64 = 0u64
+            while half < 2u64 {
+                if half == 1u64 { draw_bit_marker(if row == 0u64 { "47" } else { "15" }, mut v) }
+                let g: u64 = 0u64
+                while g < 4u64 {
+                    v.hbox("bit_g_${row}_${half}_${g}", 4i32) { mut v =>
+                        let b: u64 = 0u64
+                        while b < 4u64 {
+                            let cell_i = row * 32u64 + half * 16u64 + g * 4u64 + b
+                            let bit_index = 63u64 - cell_i
+                            let enabled = bit_index < wb.to_u64()
+                            let lbl = if enabled && bits[bit_index] { "1" } else if enabled { "0" } else { "" }
+                            v.button("bit_${cell_i}", lbl, .Action { action: "toggle-bit-${bit_index}" })
+                            v.css("bit-cell")
+                            v.css("flat")
+                            v.tooltip(tr(s.lang, "Bit {} (click to toggle)").replace("{}", std.text.show(bit_index)))
+                            if !enabled { v.sensitive(false) }
+                            b += 1u64
+                        }
+                    }
+                    v.hexpand(true)
+                    g += 1u64
+                }
+                half += 1u64
+            }
+            draw_bit_marker(if row == 0u64 { "32" } else { "0" }, mut v)
+        }
+        v.hexpand(true)
+        row += 1u64
+    }
+}
+
 priv fn draw_pad(s: State, mut v: adw.app.View<Msg>) {
     let nrows = s.pad_rows.len()
+    // Conversion uses GtkGrid column widths sized by the widest label in
+    // each column: decimal grid 3 columns (C/7/4/1/0 | ⇅/8/5/2/. | ⌫/9/6/3/slot)
+    // and hex grid 5 narrow columns. Fixed widths match that layout exactly.
+    let conv_hex = false
+    let conv_slot_wide = false
+    if s.mode == 4u32 {
+        let ri: u64 = 0u64
+        while ri < nrows {
+            if s.pad_rows[ri].items.len() >= 5u64 { conv_hex = true }
+            ri += 1u64
+        }
+        let li: u64 = 0u64
+        while li < nrows {
+            let it = s.pad_rows[li].items
+            if it.len() >= 3u64 && it[2u64].label == "°′″" { conv_slot_wide = true }
+            li += 1u64
+        }
+    }
     let span = false
     if nrows >= 2u64 && s.mode != 4u32 {
         let r1 = nrows - 2u64
@@ -2104,11 +2433,17 @@ priv fn draw_pad(s: State, mut v: adw.app.View<Msg>) {
             v.hbox("pad_row_${r}", 4i32) { mut v =>
                 let c: u64 = 0u64
                 while c < cnt {
-                    pad_btn(items[c].clone(), "kp_${r}_${c}", s.mode, 0i32, 0i32, mut v)
+                    let cw: i32 = if s.mode == 4u32 {
+                        if conv_hex { 62i32 }
+                        else if c == 0u64 || c == 1u64 { 105i32 }
+                        else { 108i32 }
+                    } else { 0i32 }
+                    pad_btn(items[c].clone(), "kp_${r}_${c}", s.mode, s.base, cw, 0i32, mut v)
                     c += 1u64
                 }
             }
             v.hexpand(true)
+            if s.mode == 4u32 { v.vexpand(true) }
             r += 1u64
         }
         if span {
@@ -2121,16 +2456,18 @@ priv fn draw_pad(s: State, mut v: adw.app.View<Msg>) {
             let bh = if s.mode == 3u32 { 53i32 } else { 44i32 }
             v.hbox("pad_row_${r1}", 4i32) { mut v =>
                 v.vbox("pad_lower_left", 4i32) { mut v =>
-                    draw_pad_row(top.clone(), c1 - 1u64, "${r1}", s.mode, mut v)
-                    draw_pad_row(bot.clone(), bot.len(), "${r2}", s.mode, mut v)
+                    draw_pad_row(top.clone(), c1 - 1u64, "${r1}", s.mode, s.base, mut v)
+                    draw_pad_row(bot.clone(), bot.len(), "${r2}", s.mode, s.base, mut v)
                 }
                 v.hexpand(true)
-                pad_btn(eq, "kp_${r1}_${c1 - 1u64}", s.mode, 64i32, bh * 2i32 + 4i32, mut v)
+                let eq_w = if s.mode == 0u32 { 62i32 } else { 64i32 }
+                pad_btn(eq, "kp_${r1}_${c1 - 1u64}", s.mode, s.base, eq_w, bh * 2i32 + 4i32, mut v)
             }
             v.hexpand(true)
         }
     }
     v.hexpand(true)
+    if s.mode == 4u32 { v.vexpand(true) }
 }
 
 /// Scrollable, clickable history. Rows are stored chronologically and shown
@@ -2138,13 +2475,23 @@ priv fn draw_pad(s: State, mut v: adw.app.View<Msg>) {
 /// scrolls for long ones, exactly like the reference history_scroll/list.
 priv fn draw_history_surface(s: State, mut v: adw.app.View<Msg>) needs { Num } {
     v.scroll("history_scroll") { mut v =>
-        v.listbox("history_list", .Single, s.history_sel, { i => .HistoryRow { index: i } }) { mut v =>
+        v.listbox_static("history_list", .None) { mut v =>
             let total = s.history.len()
+            // Reference row uses a 40-column homogeneous grid inside 20px
+            // side padding: "=" centers at 63.75% of the inner width and the
+            // result right-aligns at the card edge. With the box rows, pin
+            // the result column to 35.6% of the inner width so the flexible
+            // echo column leaves "=" at the same offset.
+            let content_w: i32 = if s.mode == 0u32 || s.mode == 4u32 { 350i32 }
+                else if s.mode == 5u32 { 690i32 } else { 700i32 }
+            let inner_w: i32 = if s.mode == 0u32 { content_w - 40i32 } else { content_w - 24i32 - 40i32 }
+            let res_w: i32 = if s.mode == 0u32 { 89i32 }
+                else { (inner_w * 356i32) / 1000i32 - 5i32 }
             let k: u64 = 0u64
             while k < total {
                 let h = s.history[k].clone()
                 let res = history_result(h.clone(), s)
-                v.hbox("hist_${k}", 8i32) { mut v =>
+                v.hbox("hist_${k}", 0i32) { mut v =>
                     v.label("hist_echo_${k}", h.echo.clone())
                     v.css("history-echo")
                     v.hexpand(true)
@@ -2153,10 +2500,15 @@ priv fn draw_history_surface(s: State, mut v: adw.app.View<Msg>) needs { Num } {
                     v.label("hist_eq_${k}", "=")
                     v.css("history-eq")
                     v.xalign(0.5f32)
+                    if s.mode == 0u32 {
+                        v.label("hist_gap_${k}", "")
+                        v.size_request(11i32, -1i32)
+                    }
                     v.label("hist_res_${k}", res.clone())
                     v.css("history-result")
-                    v.hexpand(true)
                     v.xalign(1.0f32)
+                    v.hexpand(false)
+                    v.size_request(res_w, -1i32)
                 }
                 v.css("history-row")
                 v.tooltip("${h.echo} = ${res}")
@@ -2164,6 +2516,7 @@ priv fn draw_history_surface(s: State, mut v: adw.app.View<Msg>) needs { Num } {
             }
         }
         v.css("history-list")
+        if !s.history.is_empty() { v.css("has-rows") }
         v.align(.Fill, .End)
     }
     v.css("history-scroll")
@@ -2171,6 +2524,7 @@ priv fn draw_history_surface(s: State, mut v: adw.app.View<Msg>) needs { Num } {
 }
 
 priv fn draw_calculator(s: State, mut v: adw.app.View<Msg>) needs { Num } {
+    let radix_txt = if s.mode == 3u32 { radix_line_text(s) } else { "" }
     v.vbox("display_card", 0i32) { mut v =>
         draw_history_surface(s, mut v)
         if !s.result.is_empty() {
@@ -2186,12 +2540,37 @@ priv fn draw_calculator(s: State, mut v: adw.app.View<Msg>) needs { Num } {
             v.css("caption")
             v.xalign(0.0f32)
         }
-        v.hbox("entry_strip", 6i32) { mut v =>
-            v.entry("entry_input", "", s.entry.clone(), { text => .EntryChanged { text: text.clone() } })
-            v.css("entry-text")
+        if !s.error_msg.is_empty() {
+            v.label("error_lbl", s.error_msg.clone())
+            v.css("error-message")
+            v.xalign(0.0f32)
+            v.wrap(true)
+            v.margins(0i32, 0i32, 18i32, 18i32)
+        }
+        v.vbox("entry_strip", 0i32) { mut v =>
+            v.hbox("entry_top", 0i32) { mut v =>
+                v.entry("entry_input", "", s.entry.clone(), { text => .EntryChanged { text: text.clone() } })
+                v.css("entry-text")
+                if s.error_active { v.css("error-entry") }
+                v.hexpand(true)
+                v.size_request(-1i32, 40i32)
+                if s.mode != 5u32 {
+                    v.icon_button("entry_back", "edit-clear-symbolic", tr(s.lang, "Backspace"), .Action { action: "back" })
+                    v.css("flat")
+                    v.css("entry-back")
+                }
+            }
+            v.label("radix_line", radix_txt)
+            v.css("radix-line")
+            v.xalign(0.0f32)
             v.hexpand(true)
-            if s.mode != 5u32 {
-                v.icon_button("entry_back", "edit-clear-symbolic", tr(s.lang, "Backspace"), .Action { action: "back" })
+            v.size_request(-1i32, 28i32)
+            if s.mode == 3u32 {
+                v.vbox("bit_panel", 0i32) { mut v =>
+                    draw_bit_panel(s, mut v)
+                }
+                v.css("bit-panel")
+                v.hexpand(true)
             }
         }
         v.css("entry-strip")
@@ -2216,7 +2595,7 @@ priv fn draw_conversion(s: State, mut v: adw.app.View<Msg>) {
     // (both rows are editable; the last-edited row is the live source).
     v.vbox("conv_view", 0i32) { mut v =>
         v.vbox("conv_pane", 0i32) { mut v =>
-            v.button("conv_cat_btn", "${category_name(s.lang, s.conv_cat)}  ▾", .ConvOpen { kind: 0i32 })
+            v.button("conv_cat_btn", "${category_name(s.lang, s.conv_cat)}  ⌄", .ConvOpen { kind: 0i32 })
             v.css("conv-select")
             v.css("conv-cat")
             v.margins(8i32, 0i32, 20i32, 20i32)
@@ -2226,9 +2605,10 @@ priv fn draw_conversion(s: State, mut v: adw.app.View<Msg>) {
                 v.entry("conv_input", "0", s.conv_top.clone(), { text => .ConvEntry { row: 0u32, text: text.clone() } })
                 v.css("conv-value")
                 v.css("conv-value-0")
+                v.css("conv-top-value")
                 v.hexpand(true)
                 v.size_request(-1i32, 40i32)
-                v.button("conv_from_btn", "${s.conv_from}  ▾", .ConvOpen { kind: 1i32 })
+                v.button("conv_from_btn", "${s.conv_from}  ⌄", .ConvOpen { kind: 1i32 })
                 v.css("conv-select")
                 v.css("conv-unit")
                 v.css("conv-unit-0")
@@ -2243,7 +2623,7 @@ priv fn draw_conversion(s: State, mut v: adw.app.View<Msg>) {
                 v.css("conv-value-1")
                 v.hexpand(true)
                 v.size_request(-1i32, 40i32)
-                v.button("conv_to_btn", "${s.conv_to}  ▾", .ConvOpen { kind: 2i32 })
+                v.button("conv_to_btn", "${s.conv_to}  ⌄", .ConvOpen { kind: 2i32 })
                 v.css("conv-select")
                 v.css("conv-unit")
                 v.css("conv-unit-1")
@@ -2255,7 +2635,6 @@ priv fn draw_conversion(s: State, mut v: adw.app.View<Msg>) {
             v.vexpand(true)
         }
         v.css("conv-pane")
-        v.vexpand(true)
         draw_pad(s, mut v)
         v.margins(12i32, 12i32, 12i32, 12i32)
     }
@@ -2598,7 +2977,7 @@ priv fn draw_help(s: State, mut v: adw.app.View<Msg>) {
     v.toolbar_view("help_tv", tr(s.lang, "Radix Help"), "") { mut v =>
         v.header_button_start("help_back", "go-previous-symbolic", tr(s.lang, "Back"), .DialogCancel)
         v.vbox("help_body", 8i32) { mut v =>
-            v.search_entry("help_search", tr(s.lang, "Search"), s.help_query.clone(),
+            v.search_entry("help_search", "", s.help_query.clone(),
                 { text => .SetHelpQuery { text: text.clone() } })
             v.scroll("help_scroll") { mut v =>
                 v.vbox("help_list", 4i32) { mut v =>
@@ -2784,7 +3163,7 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) needs { RadixSys, Num } {
             // Conversion has no undo/redo in the reference header.
             if s.mode != 4u32 {
                 v.icon_button("undo_btn", "edit-undo-symbolic", tr(s.lang, "Undo [Ctrl+Z]"), .Undo)
-                v.sensitive(!s.undo_stack.is_empty())
+                v.sensitive(s.undo_initial || !s.undo_stack.is_empty())
                 v.icon_button("redo_btn", "edit-redo-symbolic", tr(s.lang, "Redo [Ctrl+Shift+Z]"), .Redo)
                 v.sensitive(!s.redo_stack.is_empty())
             }
@@ -2803,6 +3182,8 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) needs { RadixSys, Num } {
             v.menu_button("mode_menu", "pan-down-symbolic", tr(s.lang, "Mode"),
                 mode_items.view_of(), { act => .MenuAction { action: act.clone() } })
             v.css("radix-mode-menu")
+            v.css("flat")
+            v.css("title-mode-btn")
             let menu_items = primary_menu(s)
             v.menu_button("main_menu", "open-menu-symbolic", tr(s.lang, "Main Menu"),
                 menu_items.view_of(), { act => .MenuAction { action: act.clone() } })
@@ -2942,6 +3323,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                 if s.mode == 4u32 {
                     // Conversion entries route through .ConvEntry.
                 } else {
+                    clear_error(mut s)
                     let old = s.entry.clone()
                     let ops = diff_edit_ops(old.clone(), text.clone())
                     let inserted = if ops.is_empty() { "" }
@@ -2983,6 +3365,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                 }
                 persist_state(s)
                 native_resize(s.mode)
+            } else if action.starts_with("hist-row-") {
+                let idx = ui_parse_index(action[9u64..action.len()].clone(), 9999u64)
+                if idx < s.history.len() {
+                    let pos = load_history_position(mut s, idx.to_i64())
+                    if pos >= 0i64 {
+                        s.caret_nonce += 1u64
+                        RadixSys.request_caret(pos, s.caret_nonce)
+                        cmds.after(140u32, .HistorySelReset)
+                    }
+                }
             } else if action == "new-window" {
                 RadixSys.spawn_new_window()
             } else if action == "clear-history" {
@@ -3080,6 +3472,14 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                     if pos >= 0i64 {
                         s.caret_nonce += 1u64
                         RadixSys.request_caret(pos, s.caret_nonce)
+                    }
+                } else if action.starts_with("conv-cat-") {
+                    let ci = ui_parse_index(action[9u64..action.len()].clone(), 99u64)
+                    if ci < 14u64 {
+                        set_conv_category(mut s, ci.to_u32())
+                        refresh_pad(mut s)
+                        update_conversion(mut s)
+                        persist_state(s)
                     }
                 } else if action == "conv-pick" {
                     apply_conv_pick(mut s)
@@ -3539,22 +3939,22 @@ test "radix_mode_helpers" {
     assert word_for_index(2u32) == 32u32
     assert format_from_name("engineering") == 3u32
     assert format_to_name(3u32) == "engineering"
-    assert mode_width(0u32) == 370i32
-    assert mode_width(4u32) == 370i32
-    assert mode_width(1u32) == 700i32
+    assert mode_width(0u32) == 360i32
+    assert mode_width(4u32) == 360i32
+    assert mode_width(1u32) == 710i32
     assert mode_width(5u32) == 700i32
 }
 
 test "native_menu_labels_and_shortcuts" {
     let labels = menu_labels(0u32)
     let lines = labels.split("\n")
-    assert lines.len() >= 21u64
+    assert lines.len() >= 17u64
     assert lines[2u64] == "Result Format"
-    assert lines[11u64] == "Theme"
-    assert lines[15u64] == "Basic"
-    assert lines[18u64] == "Programming"
-    assert lines[19u64] == "Conversion"
-    assert lines[20u64] == "Keyboard"
+    assert lines[10u64] == "About Calculator"
+    assert lines[11u64] == "Basic"
+    assert lines[14u64] == "Programming"
+    assert lines[15u64] == "Conversion"
+    assert lines[16u64] == "Keyboard"
     let sc = shortcuts_data(0u32)
     assert sc.contains("S	General")
     assert sc.contains("I	Open a New Window	<Control>n")
@@ -3616,7 +4016,7 @@ test "native_dialog_wire_data" {
     assert cd.contains("N\tInsert")
     let hd = help_dialog_data(0u32)
     assert hd.contains("T\tRadix Help")
-    assert hd.contains("P\tSearch")
+    assert hd.contains("P\t\n")
     assert hd.contains("S\tUser Interface")
     assert hd.contains("S\tEquations")
     assert hd.contains("I\tUsing the History View")
@@ -3640,7 +4040,7 @@ test "ui_views_headless" {
         assert adw.app.TestControl.find_key("kp_0_0") is .Some(_)
         let entry = adw.app.TestControl.find_key("entry_input")
         assert entry is .Some(e) && e.kind == .Entry && e.text == ""
-        assert adw.app.TestControl.find_key("undo_btn") is .Some(w) && !w.sensitive
+        assert adw.app.TestControl.find_key("undo_btn") is .Some(w) && w.sensitive
         assert adw.app.TestControl.find_key("mode_menu") is .Some(w) && w.css_classes.contains("radix-mode-menu")
         assert adw.app.TestControl.find_key("main_menu") is .Some(w) && w.css_classes.contains("radix-main-menu")
         let title = adw.app.TestControl.find_key("calc_tv")

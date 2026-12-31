@@ -76,6 +76,8 @@ extern void *gtk_root_get_focus(void *root);
 extern void gtk_widget_grab_focus(void *widget);
 extern void *gtk_entry_new(void);
 extern void gtk_entry_set_placeholder_text(void *entry, const char *text);
+extern void gtk_editable_set_max_width_chars(void *editable, int n_chars);
+extern int gtk_list_box_row_get_index(void *row);
 extern void gtk_widget_set_tooltip_text(void *widget, const char *text);
 extern void *gtk_button_new_with_label(const char *label);
 extern void *gtk_switch_new(void);
@@ -99,6 +101,8 @@ extern void gtk_box_append(void *box, void *child);
 extern void *gtk_label_new(const char *text);
 extern void gtk_label_set_text(void *label, const char *text);
 extern void gtk_label_set_xalign(void *label, float xalign);
+extern void gtk_label_set_ellipsize(void *label, int mode);
+extern void gtk_label_set_max_width_chars(void *label, int n_chars);
 extern void gtk_widget_set_hexpand(void *widget, int expand);
 extern void gtk_widget_set_visible(void *widget, int visible);
 extern void gtk_widget_set_size_request(void *widget, int w, int h);
@@ -107,6 +111,8 @@ extern void gtk_widget_set_margin_end(void *widget, int margin);
 extern void gtk_widget_set_margin_top(void *widget, int margin);
 extern void gtk_widget_set_margin_bottom(void *widget, int margin);
 extern void gtk_widget_add_css_class(void *widget, const char *css_class);
+extern void gtk_widget_set_can_focus(void *widget, int can_focus);
+static void rdx_refocus_entry_later(void);
 extern void *gtk_list_box_new(void);
 extern void gtk_list_box_append(void *box, void *row);
 extern void gtk_list_box_remove(void *box, void *row);
@@ -164,8 +170,29 @@ int64_t blood_radix_take_formula_payload(uint8_t *out, size_t cap) {
     return (int64_t)n;
 }
 
+extern void *gtk_css_provider_new(void);
+extern void gtk_css_provider_load_from_string(void *provider, const char *css);
+extern void gtk_style_context_add_provider_for_display(void *display, void *provider, unsigned int priority);
+extern void *gdk_display_get_default(void);
+extern void *adw_style_manager_get_for_display(void *display);
+extern int adw_style_manager_get_dark(void *sm);
+extern void *gtk_widget_get_parent(void *widget);
+extern void gtk_widget_unparent(void *widget);
+extern unsigned long g_type_from_name(const char *name);
+extern int g_type_check_instance_is_a(void *instance, unsigned long type);
+extern void *adw_header_bar_get_title_widget(void *hb);
+extern void adw_header_bar_set_title_widget(void *hb, void *widget);
+extern void gtk_menu_button_set_child(void *menu_button, void *child);
+extern void gtk_label_set_text(void *label, const char *text);
+extern void *gtk_image_new_from_icon_name(const char *icon_name);
+extern void gtk_widget_add_css_class(void *widget, const char *css_class);
+static void rdx_install_css(void);
+static void rdx_refocus_mode_later(void);
+static void rdx_history_ellipsize_rec(void *w, int maxchars);
+
 void blood_radix_pin_decorations(void) {
     gtk_init();
+    rdx_install_css();
     void *settings = gtk_settings_get_default();
     if (settings) {
         g_object_set(settings, "gtk-decoration-layout", ":close", NULL);
@@ -185,6 +212,7 @@ int32_t blood_radix_bus_has_owner(const char *name) {
 }
 
 static void *rdx_find_root(void **main_btn, void **mode_btn);
+static void rdx_split_lines(const char *text, char **lines, int max_lines, char *buf, size_t cap);
 
 void blood_radix_set_width(int32_t width) {
     if (width <= 0) return;
@@ -363,6 +391,7 @@ static void *g_rdx_app = NULL;
 static void *g_rdx_mode_action = NULL;
 static void *g_rdx_fmt_action = NULL;
 static void *g_rdx_theme_action = NULL;
+static void *g_rdx_conv_cat_action = NULL;
 static char g_rdx_cached_labels[4096] = "";
 static int32_t g_rdx_cached_history = -1;
 static void *g_rdx_cached_main_btn = NULL;
@@ -370,6 +399,7 @@ static void *g_rdx_cached_mode_btn = NULL;
 static int32_t g_rdx_mode = 0;
 static int32_t g_rdx_super_mode = 0;
 static int32_t g_rdx_sub_mode = 0;
+static void *g_rdx_mode_title_lbl = NULL;
 
 static const char *MODE_KEY_BY_INDEX(int32_t i) {
     static const char *keys[6] = { "basic", "advanced", "financial", "programming", "conversion", "keyboard" };
@@ -429,6 +459,14 @@ static void on_rdx_theme_activate(void *action, void *param, void *data) {
     rdx_set_action_state(action, key);
     rdx_forward_prefix("theme-", key);
 }
+static void on_rdx_conv_cat_activate(void *action, void *param, void *data) {
+    (void)data;
+    if (!param) return;
+    const char *key = g_variant_get_string(param, NULL);
+    if (!key) return;
+    rdx_set_action_state(action, key);
+    rdx_forward_prefix("conv-cat-", key);
+}
 
 static void rdx_ensure_actions(void *app) {
     if (!app) return;
@@ -438,12 +476,15 @@ static void rdx_ensure_actions(void *app) {
     g_rdx_mode_action = g_simple_action_new_stateful("radix-mode", mode_type, g_variant_new_string("basic"));
     g_rdx_fmt_action = g_simple_action_new_stateful("radix-result-format", mode_type, g_variant_new_string("automatic"));
     g_rdx_theme_action = g_simple_action_new_stateful("radix-theme", mode_type, g_variant_new_string("system"));
+    g_rdx_conv_cat_action = g_simple_action_new_stateful("radix-conv-cat", mode_type, g_variant_new_string("0"));
     g_signal_connect_data(g_rdx_mode_action, "activate", (BloodGCallback)on_rdx_mode_activate, NULL, NULL, 0);
     g_signal_connect_data(g_rdx_fmt_action, "activate", (BloodGCallback)on_rdx_format_activate, NULL, NULL, 0);
     g_signal_connect_data(g_rdx_theme_action, "activate", (BloodGCallback)on_rdx_theme_activate, NULL, NULL, 0);
+    g_signal_connect_data(g_rdx_conv_cat_action, "activate", (BloodGCallback)on_rdx_conv_cat_activate, NULL, NULL, 0);
     g_action_map_add_action(app, g_rdx_mode_action);
     g_action_map_add_action(app, g_rdx_fmt_action);
     g_action_map_add_action(app, g_rdx_theme_action);
+    g_action_map_add_action(app, g_rdx_conv_cat_action);
 }
 
 static void *rdx_find_class(void *widget, const char *cls) {
@@ -476,6 +517,225 @@ static void *rdx_find_root(void **main_btn, void **mode_btn) {
     }
     g_slist_free(list);
     return root;
+}
+
+
+static const char *rdx_css_text(int dark) {
+    const char *card = dark ? "#3d3d41" : "#ffffff";
+    const char *strip = dark ? "#333337" : "#f2f2f3";
+    const char *btn = dark ? "#38383b" : "#e6e6e7";
+    const char *digit = dark ? "#4e4e51" : "#d2d2d4";
+    const char *dim = dark ? "#7e7e81" : "#8d8d92";
+    const char *err = dark ? "#ff8787" : "#c30000";
+    const char *hover = dark ? "#444448" : "#c8c8ca";
+    const char *press = dark ? "#4e4e52" : "#b4b4b7";
+    const char *sep = dark ? "rgba(0,0,0,0.36)" : "rgba(0,0,0,0.15)";
+    const char *inv_fg = dark ? "#f08aba" : "#c2478a";
+    const char *pane = dark ? "#323236" : "#e9e9eb";
+    const char *hdr = dark ? "#2e2e32" : "#ffffff";
+    const char *hdr_sep = dark ? "rgba(0,0,0,0.36)" : "rgba(0,0,0,0.12)";
+    static char buf[16384];
+    snprintf(buf, sizeof buf,
+        "@define-color error_color %s;\n"
+        ".main-header { background: %s; box-shadow: none; border-bottom: 1px solid %s; }\n"
+        ".title-mode-btn label { font-weight: 700; font-size: 15px; }\n"
+        ".display-card { background: %s; border-radius: 12px; padding: 0; }\n"
+        ".display-card.flush { border-radius: 0; }\n"
+        ".display-card.flush .entry-strip { border-radius: 0; }\n"
+        ".entry-strip { background: %s; border: none; border-radius: 0 0 12px 12px; padding: 0; }\n"
+        ".entry-strip entry, .entry-strip entry.entry-text { background: transparent; color: inherit; border: none; box-shadow: none; outline: none; padding: 8px 14px; font-size: 19px; font-weight: 400; min-height: 0; }\n"
+        ".entry-strip entry:focus, .entry-strip entry:focus-visible, .entry-strip entry:focus-within { box-shadow: none; outline: none; border: none; }\n"
+        ".entry-text { font-size: 19px; font-weight: 400; padding: 8px 14px; }\n"
+        ".entry-back { margin-top: 3px; margin-right: 12px; }\n"
+        ".radix-line { color: %s; font-size: 13px; padding: 0 14px; min-height: 28px; }\n"
+        ".history-scroll, .history-list { background: transparent; }\n"
+        ".history-list.has-rows { border-bottom: 1px solid %s; }\n"
+        ".history-list row { background: transparent; border-top: 1px solid %s; padding: 0; min-height: 0; }\n"
+        ".history-list row:hover { background: alpha(currentColor, 0.05); }\n"
+        ".history-list row:selected { background: alpha(currentColor, 0.08); }\n"
+        ".history-list row:focus, .history-list row:focus-visible { outline: none; box-shadow: none; }\n"
+        ".history-row { padding: 7px 20px; }\n"
+        ".history-echo { font-size: 19px; }\n"
+        ".history-eq { font-size: 14px; color: %s; }\n"
+        ".history-result { font-size: 19px; font-weight: 700; }\n"
+        ".result-text { font-size: 17px; font-weight: 700; padding: 0 12px 6px 12px; }\n"
+        ".status-line { padding: 2px 12px; }\n"
+        ".radix-btn { background: %s; border-radius: 7px; font-size: 15px; padding: 0; min-height: 0; transition: background-color 150ms ease-out, background-image 150ms ease-out; }\n"
+        "menubutton.radix-btn > button { padding: 0; min-width: 0; min-height: 0; }\n"
+        ".radix-btn:hover { background: %s; }\n"
+        ".radix-btn:active { background: %s; }\n"
+        ".radix-btn.digit { background: %s; font-size: 17px; font-weight: 700; }\n"
+        ".radix-btn.digit:hover { background-image: linear-gradient(alpha(white,0.06), alpha(white,0.06)); }\n"
+        ".radix-btn.digit:active { background-image: linear-gradient(alpha(black,0.13), alpha(black,0.13)); }\n"
+        ".radix-btn.equals { background: @accent_bg_color; color: @accent_fg_color; font-size: 17px; font-weight: 700; }\n"
+        ".radix-btn.equals:hover { background-image: linear-gradient(alpha(black,0.10), alpha(black,0.10)); }\n"
+        ".radix-btn.equals:active { background-image: linear-gradient(alpha(black,0.20), alpha(black,0.20)); }\n"
+        ".radix-btn.inverse-toggle { background: %s; color: %s; border-radius: 6px; font-size: 15px; padding: 0; min-width: 62px; min-height: 40px; }\n"
+        ".radix-btn.inverse-toggle:hover { background-image: linear-gradient(alpha(white,0.06), alpha(white,0.06)); }\n"
+        ".radix-btn.inverse-toggle:checked { background: @accent_bg_color; color: @accent_fg_color; }\n"
+        ".radix-btn.formula { font-size: 15px; }\n"
+        ".radix-fx-btn, .radix-vars-btn { background: %s; }\n"
+        ".radix-fx-btn:hover, .radix-vars-btn:hover { background: %s; }\n"
+        ".radix-btn.empty-slot { opacity: 0.35; }\n"
+        ".radix-btn.bold-label { font-weight: 700; }\n"
+        ".bit-panel { padding: 12px 19px 13px 19px; border-top: 1px solid %s; }\n"
+        ".bit-cell { font-weight: 700; font-size: 11px; min-width: 11px; min-height: 0; padding: 0; margin: 0; border: none; background: transparent; box-shadow: none; }\n"
+        ".bit-cell:hover { background: alpha(currentColor, 0.08); }\n"
+        ".bit-index { color: %s; font-size: 11px; }\n"
+        ".conv-pane { background: %s; }\n"
+        ".conv-value { font-size: 26px; font-weight: 700; padding: 0; }\n"
+        "entry.conv-value { background: transparent; border: none; box-shadow: none; outline: none; padding: 0 0 8px 0; min-height: 0; font-size: 26px; font-weight: 700; }\n"
+        ".conv-target { color: inherit; }\n"
+        "button.conv-select { background: none; border: none; box-shadow: none; outline: none; padding: 2px 4px; min-height: 0; border-radius: 6px; }\n"
+        "button.conv-select:hover { background: alpha(currentColor, 0.07); }\n"
+        "button.conv-select > label { font-size: 15px; font-weight: 700; }\n"
+        ".conv-pane-title { font-weight: 700; }\n"
+        ".about-name { font-size: 26px; font-weight: 700; }\n"
+        ".fx-category { margin-top: 8px; font-weight: 700; }\n"
+        ".help-header { margin-top: 10px; }\n"
+        ".fx-row { min-height: 32px; }\n"
+        ".help-topic { padding: 4px 2px; }\n"
+        "entry.error-entry, entry.error-entry > text { color: #c30000; }\n"
+        "entry.error-entry > text > selection, entry.error-entry > text > selection:focus-within { background-color: #f6bbbe; color: #c30000; }\n"
+        ".error-message { color: %s; font-size: 12px; }\n",
+        err, hdr, hdr_sep, card, strip, dim, sep, sep, dim, btn, hover, press, digit, btn, inv_fg, dark ? "#4c4c4f" : "#d4d4d5", hover, sep, dim, pane, err);
+    return buf;
+}
+
+static void *g_rdx_css_provider = NULL;
+static int g_rdx_css_hooked = 0;
+
+static void rdx_css_apply(void) {
+    if (!g_rdx_css_provider) return;
+    void *display = gdk_display_get_default();
+    if (!display) return;
+    int dark = 0;
+    void *sm = adw_style_manager_get_for_display(display);
+    if (sm) dark = adw_style_manager_get_dark(sm);
+    gtk_css_provider_load_from_string(g_rdx_css_provider, rdx_css_text(dark));
+}
+
+static void on_rdx_style_dark(void *sm, void *pspec, void *data) {
+    (void)pspec;
+    (void)data;
+    int dark = sm ? adw_style_manager_get_dark(sm) : 0;
+    if (g_rdx_css_provider) {
+        gtk_css_provider_load_from_string(g_rdx_css_provider, rdx_css_text(dark));
+    }
+}
+
+static void rdx_apply_header_title(const char *text, int32_t mode) {
+    if (!g_rdx_mode_title_lbl || !text || !*text) return;
+    char buf[4096];
+    char *L[24];
+    rdx_split_lines(text, L, 24, buf, sizeof buf);
+    int idx = 11 + ((mode >= 0 && mode <= 5) ? (int)mode : 0);
+    if (idx >= 0 && idx < 24) gtk_label_set_text(g_rdx_mode_title_lbl, L[idx]);
+}
+
+static void *rdx_find_ancestor_type(void *w, const char *type_name) {
+    unsigned long t = g_type_from_name(type_name);
+    if (!t) return NULL;
+    void *cur = w;
+    while (cur) {
+        if (g_type_check_instance_is_a(cur, t)) return cur;
+        cur = gtk_widget_get_parent(cur);
+    }
+    return NULL;
+}
+
+static void rdx_patch_header(void *mode_btn, const char *text, int32_t mode) {
+    if (!mode_btn) return;
+    if (!g_rdx_mode_title_lbl) {
+        void *hb = rdx_find_ancestor_type(mode_btn, "AdwHeaderBar");
+        if (!hb) return;
+        void *lbl = gtk_label_new("Basic");
+        if (!lbl) return;
+        g_rdx_mode_title_lbl = lbl;
+        void *box = gtk_box_new(0, 4);
+        gtk_box_append(box, lbl);
+        void *chev = gtk_image_new_from_icon_name("pan-down-symbolic");
+        gtk_box_append(box, chev);
+        gtk_widget_set_visible(box, 1);
+        gtk_widget_set_visible(lbl, 1);
+        gtk_widget_set_visible(chev, 1);
+        gtk_menu_button_set_child(mode_btn, box);
+        gtk_widget_add_css_class(mode_btn, "flat");
+        gtk_widget_add_css_class(mode_btn, "title-mode-btn");
+        gtk_widget_add_css_class(hb, "main-header");
+        gtk_widget_unparent(mode_btn);
+        adw_header_bar_set_title_widget(hb, mode_btn);
+        gtk_widget_set_visible(mode_btn, 1);
+    }
+    rdx_apply_header_title(text, mode);
+}
+
+static void rdx_install_css(void) {
+    if (!gtk_is_initialized()) return;
+    void *display = gdk_display_get_default();
+    if (!display) return;
+    if (!g_rdx_css_provider) {
+        g_rdx_css_provider = gtk_css_provider_new();
+        if (!g_rdx_css_provider) return;
+        gtk_style_context_add_provider_for_display(display, g_rdx_css_provider, 700u);
+    }
+    if (!g_rdx_css_hooked) {
+        void *sm = adw_style_manager_get_for_display(display);
+        if (sm) {
+            g_signal_connect_data(sm, "notify::dark", (BloodGCallback)on_rdx_style_dark, NULL, NULL, 0);
+            g_rdx_css_hooked = 1;
+        }
+    }
+    rdx_css_apply();
+}
+
+static void rdx_disable_history_focus(void *root) {
+    if (!root) return;
+    void *list = rdx_find_class(root, "history-list");
+    if (list) gtk_widget_set_can_focus(list, 0);
+}
+
+static void on_rdx_history_row_activated(void *list, void *row, void *data) {
+    (void)list;
+    (void)data;
+    if (!row) return;
+    int idx = gtk_list_box_row_get_index(row);
+    if (idx < 0) return;
+    char name[64];
+    snprintf(name, sizeof name, "hist-row-%d", idx);
+    if (g_rdx_app) g_action_group_activate_action(g_rdx_app, name, NULL);
+}
+
+static void rdx_history_ellipsize_rec(void *w, int maxchars) {
+    if (!w) return;
+    if (gtk_widget_has_css_class(w, "history-result")) {
+        gtk_label_set_ellipsize(w, 3); // PANGO_ELLIPSIZE_END
+        gtk_label_set_max_width_chars(w, maxchars);
+    }
+    void *child = gtk_widget_get_first_child(w);
+    while (child) {
+        rdx_history_ellipsize_rec(child, maxchars);
+        child = gtk_widget_get_next_sibling(child);
+    }
+}
+
+static void rdx_history_attach(void *root) {
+    if (!root) return;
+    void *list = rdx_find_class(root, "history-list");
+    if (!list) return;
+    int maxchars = gtk_widget_get_width(root) > 0 && gtk_widget_get_width(root) <= 400 ? 6 : 12;
+    rdx_history_ellipsize_rec(list, maxchars);
+    if (!g_object_get_data(list, "rdx-hist-hooked")) {
+        g_object_set_data(list, "rdx-hist-hooked", (void *)(uintptr_t)1u);
+        gtk_list_box_set_activate_on_single_click(list, 1);
+        g_signal_connect_data(list, "row-activated",
+                              (BloodGCallback)on_rdx_history_row_activated, NULL, NULL, 0);
+    }
+    void *child = gtk_widget_get_first_child(list);
+    while (child) {
+        gtk_list_box_row_set_activatable(child, 1);
+        child = gtk_widget_get_next_sibling(child);
+    }
 }
 
 void blood_radix_spawn_new_window(void) {
@@ -625,6 +885,8 @@ static void rdx_schedule_dialog_retry(int32_t kind, const char *data) {
 // Synchronize native menu chrome and action states. `text` has 21 newline
 // separated localized labels: menu items, section headers, and mode labels.
 void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t scheme, int32_t has_history, const char *fx_data, const char *vars_data) {
+    if (!gtk_is_initialized()) return;
+    rdx_install_css();
     int32_t mode_changed = (g_rdx_mode != mode);
     g_rdx_mode = mode;
     if (!gtk_is_initialized()) return;
@@ -636,12 +898,17 @@ void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t
         return;
     }
     g_rdx_retry_count = 0;
+    rdx_disable_history_focus(win);
+    if (mode_btn) rdx_patch_header(mode_btn, text, mode);
+    if (mode_changed && g_rdx_mode_title_lbl) rdx_apply_header_title(text, mode);
+    if (mode_changed) rdx_refocus_mode_later();
     // Reference apply_mode_chrome: a mode switch resets the history scroll to
     // the top (only new rows auto-scroll to the bottom).
     if (mode_changed) rdx_history_scroll_top(win);
     void *app = gtk_window_get_application(win);
     if (!app) return;
     rdx_ensure_actions(app);
+    rdx_history_attach(win);
     rdx_apply_pickers(win, fx_data, vars_data);
     rdx_comp_attach();
     rdx_conv_attach();
@@ -664,6 +931,10 @@ void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t
     char buf[4096];
     char *L[24];
     rdx_split_lines(text, L, 24, buf, sizeof(buf));
+    if (g_rdx_mode_title_lbl) {
+        int tmode = (mode >= 0 && mode <= 5) ? (int)mode : 0;
+        gtk_label_set_text(g_rdx_mode_title_lbl, L[11 + tmode]);
+    }
 
     if (main_btn) {
         void *menu = g_menu_new();
@@ -679,13 +950,6 @@ void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t
         rdx_menu_add_target(sec, L[5], "app.radix-result-format", "scientific");
         rdx_menu_add_target(sec, L[6], "app.radix-result-format", "engineering");
         g_menu_append_section(menu, L[2], sec);
-        g_object_unref(sec);
-
-        sec = g_menu_new();
-        rdx_menu_add_target(sec, L[12], "app.radix-theme", "system");
-        rdx_menu_add_target(sec, L[13], "app.radix-theme", "light");
-        rdx_menu_add_target(sec, L[14], "app.radix-theme", "dark");
-        g_menu_append_section(menu, L[11], sec);
         g_object_unref(sec);
 
         sec = g_menu_new();
@@ -707,14 +971,14 @@ void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t
         void *menu = g_menu_new();
         // Reference order (docs/02 §2, dialog-mode-menu screenshot):
         // Basic, Advanced, Financial, Programming, Keyboard, Conversion.
-        // Blood label slots L[15..20] are Basic, Advanced, Financial,
+        // Blood label slots L[11..16] are Basic, Advanced, Financial,
         // Programming, Conversion, Keyboard, so Keyboard/Conversion swap here.
-        rdx_menu_add_mode_item(menu, L[15], "basic", "<Control><Alt>b");
-        rdx_menu_add_mode_item(menu, L[16], "advanced", "<Control><Alt>a");
-        rdx_menu_add_mode_item(menu, L[17], "financial", "<Control><Alt>f");
-        rdx_menu_add_mode_item(menu, L[18], "programming", "<Control><Alt>p");
-        rdx_menu_add_mode_item(menu, L[20], "keyboard", "<Control><Alt>k");
-        rdx_menu_add_mode_item(menu, L[19], "conversion", "<Control><Alt>c");
+        rdx_menu_add_mode_item(menu, L[11], "basic", "<Control><Alt>b");
+        rdx_menu_add_mode_item(menu, L[12], "advanced", "<Control><Alt>a");
+        rdx_menu_add_mode_item(menu, L[13], "financial", "<Control><Alt>f");
+        rdx_menu_add_mode_item(menu, L[14], "programming", "<Control><Alt>p");
+        rdx_menu_add_mode_item(menu, L[16], "keyboard", "<Control><Alt>k");
+        rdx_menu_add_mode_item(menu, L[15], "conversion", "<Control><Alt>c");
         gtk_menu_button_set_menu_model(mode_btn, menu);
         g_object_unref(menu);
     }
@@ -1001,7 +1265,7 @@ static void rdx_formula_present(void *win, const char *data) {
     g_rdx_form_id[sizeof g_rdx_form_id - 1u] = '\0';
 
     void *btns = gtk_box_new(0, 8);
-    gtk_widget_set_halign(btns, 3); // GTK_ALIGN_END
+    gtk_widget_set_halign(btns, 2); // GTK_ALIGN_END
     void *cancel_btn = gtk_button_new_with_label(cancel);
     void *calc_btn = gtk_button_new_with_label(calculate);
     gtk_widget_add_css_class(calc_btn, "suggested-action");
@@ -1139,6 +1403,8 @@ static void rdx_charcode_present(void *win, const char *data) {
     void *entry = gtk_entry_new();
     gtk_entry_set_max_length(entry, 4);
     gtk_editable_set_width_chars(entry, 4);
+    gtk_editable_set_max_width_chars(entry, 4);
+    gtk_widget_set_size_request(entry, 48, -1);
     gtk_widget_grab_focus(entry);
     gtk_box_append(row, clbl);
     gtk_box_append(row, entry);
@@ -1156,7 +1422,7 @@ static void rdx_charcode_present(void *win, const char *data) {
     gtk_box_append(box, combo_row);
 
     void *btns = gtk_box_new(0, 8);
-    gtk_widget_set_halign(btns, 3);
+    gtk_widget_set_halign(btns, 2);
     void *cancel_btn = gtk_button_new_with_label(cancel);
     void *insert_btn = gtk_button_new_with_label(insert);
     gtk_widget_add_css_class(insert_btn, "suggested-action");
@@ -1234,11 +1500,6 @@ static void rdx_help_present(void *win, const char *data) {
     if (win) gtk_window_set_transient_for(hw, win);
 
     void *outer = gtk_box_new(1, 0);
-    void *header = adw_header_bar_new();
-    void *title_lbl = gtk_label_new(title);
-    gtk_widget_add_css_class(title_lbl, "heading");
-    adw_header_bar_set_title_widget(header, title_lbl);
-    gtk_box_append(outer, header);
 
     void *content = gtk_box_new(1, 8);
     gtk_widget_set_margin_top(content, 12);
@@ -1266,7 +1527,6 @@ static void rdx_help_present(void *win, const char *data) {
             if (data[start] == 'T' && data[start + 1] == '\t') {
                 rdx_copy_field(line, len, 1, title, sizeof title);
                 gtk_window_set_title(hw, title);
-                gtk_label_set_text(title_lbl, title);
             } else if (data[start] == 'P' && data[start + 1] == '\t') {
                 rdx_copy_field(line, len, 1, placeholder, sizeof placeholder);
                 gtk_search_entry_set_placeholder_text(search, placeholder);
@@ -1279,8 +1539,6 @@ static void rdx_help_present(void *win, const char *data) {
                 gtk_label_set_xalign(hlbl, 0.0f);
                 gtk_widget_add_css_class(hlbl, "heading");
                 gtk_widget_add_css_class(hlbl, "dim-label");
-                gtk_widget_set_margin_top(hlbl, 6);
-                gtk_widget_set_margin_bottom(hlbl, 2);
                 gtk_list_box_row_set_child(hrow, hlbl);
                 gtk_list_box_append(list, hrow);
                 current_group = g_rdx_help_ngroups;
@@ -1339,6 +1597,7 @@ static void rdx_help_present(void *win, const char *data) {
 // Code, 3 About, 4 Shortcuts, 5 Preferences, 6 Rates, 7 Help window.
 void blood_radix_sync_dialog(int32_t kind, const char *data) {
     if (!gtk_is_initialized()) return;
+    rdx_install_css();
     if (kind == 5 && g_rdx_dialog_kind == 5 && g_rdx_dialog) {
         rdx_prefs_update(data);
         return;
@@ -1407,7 +1666,6 @@ void blood_radix_sync_dialog(int32_t kind, const char *data) {
         g_object_ref_sink(dlg);
         adw_about_dialog_set_application_name(dlg, "Radix");
         adw_about_dialog_set_application_icon(dlg, "io.github.hakergeniusz.Radix");
-        adw_about_dialog_set_developer_name(dlg, "hakergeniusz");
         static const char *devs[2] = { "hakergeniusz", NULL };
         adw_about_dialog_set_developers(dlg, devs);
         adw_about_dialog_set_version(dlg, data ? data : "51.0.0-rc.7");
@@ -1466,6 +1724,8 @@ void blood_radix_popup_main_menu(void) {
 // variable deletion routes back through hidden app actions.
 // ---------------------------------------------------------------------------
 extern void *gtk_popover_new(void);
+extern void *gtk_popover_menu_new_from_model(void *model);
+extern void gtk_popover_set_offset(void *popover, int x_offset, int y_offset);
 extern void gtk_widget_set_parent(void *widget, void *parent);
 extern void gtk_widget_unparent(void *widget);
 extern void gtk_popover_popup(void *popover);
@@ -1650,6 +1910,7 @@ static void rdx_insert_into_entry(const char *text) {
     gtk_editable_select_region(entry, pos, pos);
     gtk_editable_insert_text(entry, text, -1, &pos);
     gtk_editable_select_region(entry, pos, pos);
+    rdx_refocus_entry_later();
 }
 
 static void rdx_pick_finish_insert(RdxPicker *p, const char *text) {
@@ -1662,10 +1923,10 @@ static void rdx_pick_add_row(RdxPicker *p, int32_t kind, int32_t idx, int32_t ca
                              const char *label, gboolean chevron, gboolean back, gboolean interactive) {
     void *row = gtk_list_box_row_new();
     void *box = gtk_box_new(0, 8);
-    gtk_widget_set_margin_start(box, 14);
+    gtk_widget_set_margin_start(box, back ? 10 : 14);
     gtk_widget_set_margin_end(box, 14);
-    gtk_widget_set_margin_top(box, 11);
-    gtk_widget_set_margin_bottom(box, 11);
+    gtk_widget_set_margin_top(box, kind == 5 ? 14 : 12);
+    gtk_widget_set_margin_bottom(box, kind == 5 ? 6 : 12);
     if (back) {
         void *img = gtk_image_new_from_icon_name("pan-start-symbolic");
         gtk_box_append(box, img);
@@ -1685,7 +1946,6 @@ static void rdx_pick_add_row(RdxPicker *p, int32_t kind, int32_t idx, int32_t ca
     gtk_widget_set_visible(row, 1);
     if (kind == 5) {
         gtk_widget_add_css_class(lbl, "heading");
-        gtk_widget_set_margin_top(lbl, 8);
     }
     if (!interactive && kind == 6) {
         gtk_widget_set_sensitive(row, 0);
@@ -2099,7 +2359,7 @@ static void rdx_attach_picker(void *button, const char *data, int is_fx) {
         gtk_box_append(box, search);
         p->search = search;
         void *builder = gtk_box_new(0, 6);
-        gtk_widget_set_halign(builder, 3);
+        gtk_widget_set_halign(builder, 2);
         void *name_entry = gtk_entry_new();
         gtk_entry_set_placeholder_text(name_entry, "name");
         gtk_editable_set_text(name_entry, "f");
@@ -2147,7 +2407,6 @@ static void rdx_attach_picker(void *button, const char *data, int is_fx) {
         void *assign_row = gtk_box_new(0, 6);
         void *assign_entry = gtk_entry_new();
         gtk_entry_set_placeholder_text(assign_entry, p->assign_ph[0] ? p->assign_ph : "Variable name");
-        gtk_widget_set_hexpand(assign_entry, 1);
         gtk_widget_set_visible(assign_entry, 1);
         gtk_box_append(assign_row, assign_entry);
         p->entry_assign = assign_entry;
@@ -2198,6 +2457,40 @@ static void rdx_apply_pickers(void *root, const char *fx_data, const char *vars_
             if (p->popover && gtk_widget_get_visible(p->popover)) rdx_pick_refresh_view(p);
         }
     }
+}
+
+// Error token highlight: mirrors the reference GtkTextTag range by selecting
+// the offending character span in the entry (CSS recolors selection pink/red),
+// while keeping the caret at the end so typing appends like the reference.
+static int64_t g_rdx_err_sel_start = -1;
+static int64_t g_rdx_err_sel_end = -1;
+static int32_t g_rdx_err_sel_active = 0;
+static int rdx_apply_err_sel_cb(void *data) {
+    (void)data;
+    if (g_rdx_err_sel_start < 0) return 0;
+    void *main_btn = NULL;
+    void *mode_btn = NULL;
+    void *root = rdx_find_root(&main_btn, &mode_btn);
+    void *entry = root ? rdx_find_class(root, "entry-text") : NULL;
+    if (entry) {
+        int a = (int)g_rdx_err_sel_start;
+        int b = (int)g_rdx_err_sel_end;
+        if (b > a) {
+            gtk_editable_select_region(entry, a, b);
+            g_rdx_err_sel_active = 1;
+        } else {
+            gtk_editable_set_position(entry, a);
+            g_rdx_err_sel_active = 0;
+        }
+    }
+    g_rdx_err_sel_start = -1;
+    return 0;
+}
+void blood_radix_select_error_range(int64_t start, int64_t end) {
+    if (!gtk_is_initialized()) return;
+    g_rdx_err_sel_start = start;
+    g_rdx_err_sel_end = end;
+    g_timeout_add(60u, rdx_apply_err_sel_cb, NULL);
 }
 
 // ---------------------------------------------------------------------------
@@ -2359,6 +2652,7 @@ static void rdx_comp_replace(const char *code) {
     }
     rdx_comp_popdown();
     gtk_widget_grab_focus(g_rdx_comp_entry);
+    rdx_refocus_entry_later();
 }
 
 static void on_comp_list_row(void *box, void *row, void *data) {
@@ -2467,12 +2761,14 @@ static void rdx_comp_update(void) {
     GdkRectR rect;
     rect.width = 1;
     rect.height = 1;
-    rect.x = gtk_widget_get_width(g_rdx_comp_entry) - 18;
+    // Anchor at the caret, like the reference textview popover: the entry
+    // text starts at x=14 after the strip padding; each 19px glyph advances
+    // roughly 11px. The popover opens below the caret line (GTK_POS_BOTTOM).
+    rect.x = 10 + (int)n * 11;
     if (rect.x < 0) rect.x = 0;
-    rect.y = gtk_widget_get_height(g_rdx_comp_entry) - 6;
-    if (rect.y < 0) rect.y = 0;
+    rect.y = -4;
     gtk_popover_set_pointing_to(g_rdx_comp_popover, &rect);
-    gtk_popover_set_position(g_rdx_comp_popover, 2); // GTK_POS_TOP
+    gtk_popover_set_position(g_rdx_comp_popover, 3); // GTK_POS_BOTTOM
     gtk_popover_popup(g_rdx_comp_popover);
     g_rdx_comp_visible = 1;
 }
@@ -2537,6 +2833,8 @@ static void rdx_flush_calc_caret(void) {
 }
 
 extern int gtk_entry_grab_focus_without_selecting(void *entry);
+static int32_t g_rdx_focus_target = 0; // 0 main entry, 1 conversion top value
+
 static int rdx_refocus_entry_cb(void *data) {
     (void)data;
     if (!gtk_is_initialized()) return 0;
@@ -2544,6 +2842,21 @@ static int rdx_refocus_entry_cb(void *data) {
     void *mode_btn = NULL;
     void *root = rdx_find_root(&main_btn, &mode_btn);
     if (!root) return 0;
+    if (g_rdx_focus_target == 1) {
+        void *cval = rdx_find_class(root, "conv-top-value");
+        if (cval) {
+            gtk_entry_grab_focus_without_selecting(cval);
+            const char *t = gtk_editable_get_text(cval);
+            int n = 0;
+            if (t) {
+                for (const char *p = t; *p; p++) {
+                    if (((unsigned char)*p & 0xC0u) != 0x80u) n++;
+                }
+            }
+            gtk_editable_set_position(cval, n);
+            return 0;
+        }
+    }
     void *entry = rdx_find_class(root, "entry-text");
     if (!entry) return 0;
     gtk_entry_grab_focus_without_selecting(entry);
@@ -2560,7 +2873,13 @@ static int rdx_refocus_entry_cb(void *data) {
 }
 
 static void rdx_refocus_entry_later(void) {
+    g_rdx_focus_target = 0;
     g_timeout_add(30u, rdx_refocus_entry_cb, NULL);
+}
+
+static void rdx_refocus_mode_later(void) {
+    g_rdx_focus_target = (g_rdx_mode == 4) ? 1 : 0;
+    g_timeout_add(40u, rdx_refocus_entry_cb, NULL);
 }
 
 
@@ -2570,6 +2889,21 @@ static int on_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
     (void)keycode;
     (void)data;
     if (!g_rdx_comp_entry) return 0;
+    if (g_rdx_err_sel_active) {
+        int sb = 0, se = 0;
+        if (gtk_editable_get_selection_bounds(g_rdx_comp_entry, &sb, &se) && sb != se) {
+            const char *t = gtk_editable_get_text(g_rdx_comp_entry);
+            int n = 0;
+            if (t) {
+                for (const char *p = t; *p; p++) {
+                    if (((unsigned char)*p & 0xC0u) != 0x80u) n++;
+                }
+            }
+            gtk_editable_set_position(g_rdx_comp_entry, n);
+            gtk_editable_select_region(g_rdx_comp_entry, n, n);
+        }
+        g_rdx_err_sel_active = 0;
+    }
     unsigned int mods = state & (1u | 4u | 8u);
     if (keyval == 0xffe1u || keyval == 0xffe2u || keyval == 0xffe3u || keyval == 0xffe4u ||
         keyval == 0xffe5u || keyval == 0xffe6u || keyval == 0xffe7u || keyval == 0xffe8u ||
@@ -2753,6 +3087,16 @@ static void rdx_comp_attach(void) {
     gtk_event_controller_set_propagation_phase(ctl, 1); // GTK_PHASE_CAPTURE
     g_signal_connect_data(ctl, "key-pressed", (BloodGCallback)on_entry_key, NULL, NULL, 0);
     gtk_widget_add_controller(entry, ctl);
+    // Reference presents the window with keyboard focus in the entry (caret
+    // visible at startup). Grab immediately when possible and defer until
+    // the window is mapped; also keep the history list from taking focus
+    // (which would auto-select its first row and load it into the entry).
+    gtk_widget_grab_focus(entry);
+    void *main_btn2 = NULL;
+    void *mode_btn2 = NULL;
+    void *root2 = rdx_find_root(&main_btn2, &mode_btn2);
+    rdx_disable_history_focus(root2);
+    rdx_refocus_entry_later();
 }
 
 void blood_radix_sync_completion(const char *data) {
@@ -2856,7 +3200,6 @@ static void rdx_conv_fill(struct RdxConvCtx *ctx, const char *filter) {
         gtk_widget_set_margin_bottom(box, 4);
         void *lbl = gtk_label_new(name ? name : "");
         gtk_label_set_xalign(lbl, 0.0f);
-        gtk_widget_set_hexpand(lbl, 1);
         gtk_box_append(box, lbl);
         int32_t selected = (ctx->kind == 0 && i == g_conv_sel_cat)
             || (ctx->kind == 1 && i == g_conv_sel_from)
@@ -2948,6 +3291,11 @@ void blood_radix_sync_conv(const char *data) {
         if (end >= total) break;
         start = end + 1u;
     }
+    if (g_rdx_conv_cat_action) {
+        char catbuf[16];
+        snprintf(catbuf, sizeof catbuf, "%d", (int)g_conv_sel_cat);
+        rdx_set_action_state(g_rdx_conv_cat_action, catbuf);
+    }
 }
 
 void blood_radix_open_conv(int32_t kind) {
@@ -2959,6 +3307,29 @@ void blood_radix_open_conv(int32_t kind) {
     const char *cls = kind == 0 ? "conv-cat" : (kind == 1 ? "conv-unit-0" : "conv-unit-1");
     void *btn = rdx_find_class(root, cls);
     if (!btn) return;
+    if (kind == 0) {
+        void *pop0 = g_object_get_data(btn, "rdx-conv-pop");
+        if (!pop0) {
+            void *menu = g_menu_new();
+            for (int32_t i = 0; i < g_conv_ncats && i < 14; i++) {
+                void *item = g_menu_item_new(g_conv_cats[i], NULL);
+                char idxbuf[16];
+                snprintf(idxbuf, sizeof idxbuf, "%d", (int)i);
+                g_menu_item_set_action_and_target_value(item, "app.radix-conv-cat",
+                                                        g_variant_new_string(idxbuf));
+                g_menu_append_item(menu, item);
+                g_object_unref(item);
+            }
+            pop0 = gtk_popover_menu_new_from_model(menu);
+            g_object_unref(menu);
+            if (!pop0) return;
+            gtk_widget_set_parent(pop0, btn);
+            gtk_popover_set_offset(pop0, 110, 0);
+            g_object_set_data(btn, "rdx-conv-pop", pop0);
+        }
+        gtk_popover_popup(pop0);
+        return;
+    }
     struct RdxConvCtx *ctx = (struct RdxConvCtx *)g_object_get_data(btn, "rdx-conv-ctx");
     void *pop = g_object_get_data(btn, "rdx-conv-pop");
     if (!ctx || !pop) {
@@ -2967,6 +3338,8 @@ void blood_radix_open_conv(int32_t kind) {
         ctx->kind = kind;
         pop = gtk_popover_new();
         gtk_widget_set_parent(pop, btn);
+        gtk_widget_set_halign(pop, 1); // GTK_ALIGN_START
+        gtk_popover_set_offset(pop, -7, 0);
         void *vbox = gtk_box_new(1, 6);
         gtk_widget_set_margin_start(vbox, 8);
         gtk_widget_set_margin_end(vbox, 8);
@@ -3335,6 +3708,8 @@ static int rdx_hist_scroll_cb(void *data) {
         g_rdx_hist_rows = -1;
         return 0;
     }
+    int maxchars = gtk_widget_get_width(root) > 0 && gtk_widget_get_width(root) <= 400 ? 6 : 12;
+    rdx_history_ellipsize_rec(list, maxchars);
     int32_t n = 0;
     void *child = gtk_widget_get_first_child(list);
     while (child) {
@@ -3693,7 +4068,7 @@ static void rdx_prefs_build_and_present(void *win, const char *data) {
     void *dlg = adw_preferences_dialog_new();
     g_object_ref_sink(dlg);
     adw_dialog_set_title(dlg, p->labels[0][0] ? p->labels[0] : "Preferences");
-    adw_dialog_set_content_width(dlg, 360);
+    adw_dialog_set_content_width(dlg, 350);
     adw_dialog_set_content_height(dlg, 590);
     adw_preferences_dialog_set_search_enabled(dlg, 0);
     void *page = adw_preferences_page_new();
@@ -3732,6 +4107,11 @@ static void rdx_prefs_build_and_present(void *win, const char *data) {
     g_signal_connect_data(spin_bitpct, "notify::value", (BloodGCallback)on_pref_spin_bitpct, NULL, NULL, 0);
     gtk_widget_set_visible(spin_bitpct, 1);
     gtk_widget_set_sensitive(spin_bitpct, p->vals[6] ? 1 : 0);
+    {
+        void *pct_lbl = gtk_label_new("%");
+        gtk_widget_set_visible(pct_lbl, 1);
+        adw_action_row_add_suffix(spin_bitpct, pct_lbl);
+    }
     p->spin_bitpct = spin_bitpct;
     adw_preferences_group_add(g1, spin_bitpct);
     adw_preferences_page_add(page, g1);
@@ -3768,7 +4148,7 @@ static void rdx_prefs_build_and_present(void *win, const char *data) {
     adw_preferences_page_add(page, g2);
     adw_preferences_dialog_add(dlg, page);
 
-    adw_dialog_set_content_width(dlg, 360);
+    adw_dialog_set_content_width(dlg, 350);
     g_rdx_prefs = p;
     p->dialog = dlg;
     g_rdx_dialog = dlg;

@@ -31,9 +31,9 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
   with per-mode window widths (360/700) applied live on mode switches, header
   mode menu and primary menu (New Window, Clear History, four result formats,
   Preferences, Keyboard Shortcuts, Help, About Calculator).
-- Native GMenu popovers: mode menu and primary menu use radio indicators for
-  Mode, Result Format and Theme, bold section headers ("Result Format",
-  "Theme"), right-aligned accelerators, and `:close`-only window decorations.
+- Native GMenu popovers: mode menu and primary menu use radio indicators for Mode and Result
+  Format, bold section headers ("Result Format"), right-aligned
+  accelerators, and `:close`-only window decorations.
   F10 opens the primary menu; mode accelerators Ctrl+Alt+B/A/F/P/K/C and the
   Ctrl+Alt+T Keyboard alias work.
 - Header has undo/redo icon buttons with entry undo/redo stacks (Ctrl+Z /
@@ -158,9 +158,14 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
 
 ## Remaining gaps
 
-- Narrow modes request a stable 370px outer window (about 360px content after
-  GTK4/X11 CSD), matching the reference's measured ~370px narrow window and
-  avoiding a Preferences resize jump.
+- Conversion keypad insertion appends to the active row rather than tracking
+  the GtkEntry caret/selection inside a value entry (typed keyboard editing
+  keeps native caret/selection behavior); conversion display honors the
+  Number-of-Decimals preference where the Rust source hardcodes 9.
+- Window geometry matches the reference X11 surfaces: narrow modes 360px outer
+  (350px content), wide modes 710px outer (700px content), Keyboard 700px.
+  Programming keeps the compact 700px content width instead of reproducing the
+  reference's natural-width oversize from its bit-panel cells.
 - The Help topic rows are search-only (the reference has no article pages
   either); formula/charcode native dialogs have headless fallback pages.
 - GTK 4.24 under bare Xvfb emits `gdk_frame_timings_submitted()` warnings when
@@ -171,3 +176,7 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
   GTK position set computed from the `EditOp` boundary; clearing a value in
   Conversion mode shows `Error` (matching the reference parser) rather than
   treating an empty field as zero.
+- Keypad pair buttons insert at the end and place the caret between the pair;
+  arbitrary mid-text pair insertion at the reference caret is not fully modeled.
+- Native conversion category and unit popovers use the shared GTK menu/popover
+  paths; currency names come from the bundled snapshot plus live rates cache.
