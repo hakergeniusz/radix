@@ -71,6 +71,8 @@ extern void gtk_editable_set_position(void *editable, int position);
 extern int gtk_editable_get_selection_bounds(void *editable, int *start_pos, int *end_pos);
 extern void gtk_editable_select_region(void *editable, int start_pos, int end_pos);
 extern int gtk_widget_has_focus(void *widget);
+extern void *gtk_widget_get_parent(void *widget);
+extern void *gtk_root_get_focus(void *root);
 extern void gtk_widget_grab_focus(void *widget);
 extern void *gtk_entry_new(void);
 extern void gtk_entry_set_placeholder_text(void *entry, const char *text);
@@ -545,6 +547,7 @@ void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t
 void blood_radix_sync_dialog(int32_t kind, const char *data);
 static void rdx_apply_pickers(void *root, const char *fx_data, const char *vars_data);
 static void rdx_comp_attach(void);
+static void rdx_conv_attach(void);
 static void rdx_history_autoscroll(void *root);
 extern void *gtk_scrolled_window_get_vadjustment(void *sw);
 extern double gtk_adjustment_get_upper(void *adj);
@@ -622,9 +625,9 @@ static void rdx_schedule_dialog_retry(int32_t kind, const char *data) {
 // Synchronize native menu chrome and action states. `text` has 21 newline
 // separated localized labels: menu items, section headers, and mode labels.
 void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t scheme, int32_t has_history, const char *fx_data, const char *vars_data) {
-    if (!gtk_is_initialized()) return;
     int32_t mode_changed = (g_rdx_mode != mode);
     g_rdx_mode = mode;
+    if (!gtk_is_initialized()) return;
     void *main_btn = NULL;
     void *mode_btn = NULL;
     void *win = rdx_find_root(&main_btn, &mode_btn);
@@ -641,6 +644,7 @@ void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t
     rdx_ensure_actions(app);
     rdx_apply_pickers(win, fx_data, vars_data);
     rdx_comp_attach();
+    rdx_conv_attach();
     rdx_history_autoscroll(win);
     rdx_set_action_state(g_rdx_mode_action, MODE_KEY_BY_INDEX(mode));
     rdx_set_action_state(g_rdx_fmt_action, FORMAT_KEY_BY_INDEX(format));
@@ -2234,6 +2238,52 @@ static int32_t g_rdx_comp_syncing = 0;
 static char g_rdx_comp_first[8] = "";
 static int32_t g_rdx_last_star = 0;
 
+// Pending caret restores (calc entry + both conversion value entries) and
+// last-focused conversion-entry snapshot. UTF-8 aware char-offset helpers
+// keep GtkEditable positions (char offsets) and Blood's EditOp offsets aligned.
+static int64_t g_caret_pos = -1;
+static int32_t g_conv_caret_row = -1;
+static int32_t g_conv_caret_pos = -1;
+static int32_t g_conv_caret_scheduled = 0;
+static int32_t g_conv_last_row = -1;
+static int32_t g_conv_last_caret = 0;
+static int32_t g_conv_last_sel_s = 0;
+static int32_t g_conv_last_sel_e = 0;
+
+static int rdx_trace_enabled(void) {
+    const char *v = getenv("RADIX_TRACE");
+    return v != NULL && *v != '\0';
+}
+
+static int rdx_char_count(const char *text) {
+    int n = 0;
+    if (!text) return 0;
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+        if ((*p & 0xC0u) != 0x80u) n++;
+    }
+    return n;
+}
+
+static int rdx_clamp_pos(const char *text, int pos) {
+    int n = rdx_char_count(text);
+    if (pos < 0) return 0;
+    if (pos > n) return n;
+    return pos;
+}
+
+static size_t rdx_char_to_byte(const char *text, int pos) {
+    if (!text) return 0u;
+    size_t off = 0u;
+    int chars = 0;
+    size_t len = strlen(text);
+    while (off < len && chars < pos) {
+        off++;
+        while (off < len && (((unsigned char)text[off] & 0xC0u) == 0x80u)) off++;
+        chars++;
+    }
+    return off;
+}
+
 static void rdx_lower_copy(const char *src, char *dst, size_t cap) {
     if (cap == 0u) return;
     size_t n = 0u;
@@ -2456,6 +2506,36 @@ static void rdx_entry_insert_here(const char *s) {
     gtk_editable_select_region(g_rdx_comp_entry, pos, pos);
 }
 
+// Insert a bracket pair at the caret, replacing a selection and leaving the
+// caret between the two chars (reference EntryController.insert_at_caret
+// with caret_back = 1: () / [] / || / floor-ceiling pairs).
+static void rdx_entry_insert_pair(const char *pair) {
+    if (!g_rdx_comp_entry || !pair) return;
+    int sel_s = 0;
+    int sel_e = 0;
+    int pos = gtk_editable_get_position(g_rdx_comp_entry);
+    if (gtk_editable_get_selection_bounds(g_rdx_comp_entry, &sel_s, &sel_e) && sel_s != sel_e) {
+        gtk_editable_delete_text(g_rdx_comp_entry, sel_s, sel_e);
+        pos = sel_s;
+    }
+    gtk_editable_insert_text(g_rdx_comp_entry, pair, -1, &pos);
+    int n = rdx_char_count(pair);
+    int caret = pos - (n > 0 ? 1 : 0);
+    if (caret < 0) caret = 0;
+    gtk_editable_select_region(g_rdx_comp_entry, caret, caret);
+}
+
+// Apply a deferred calc-entry caret restoration before the next key event so
+// fast keypad-then-keyboard input lands at the intended boundary.
+static void rdx_flush_calc_caret(void) {
+    if (!g_rdx_comp_entry || g_caret_pos < 0) return;
+    const char *text = gtk_editable_get_text(g_rdx_comp_entry);
+    int p = rdx_clamp_pos(text ? text : "", (int)g_caret_pos);
+    gtk_editable_set_position(g_rdx_comp_entry, p);
+    gtk_editable_select_region(g_rdx_comp_entry, p, p);
+    g_caret_pos = -1;
+}
+
 extern int gtk_entry_grab_focus_without_selecting(void *entry);
 static int rdx_refocus_entry_cb(void *data) {
     (void)data;
@@ -2496,6 +2576,7 @@ static int on_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
         keyval == 0xffe9u || keyval == 0xffeau || keyval == 0xffebu || keyval == 0xffecu) {
         return 0;
     }
+    rdx_flush_calc_caret();
     int was_star = g_rdx_last_star;
     g_rdx_last_star = 0;
     if (g_rdx_comp_visible && mods == 0u) {
@@ -2537,15 +2618,15 @@ static int on_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
         if (mods == 0u || mods == 1u) {
             if (was_star) {
                 const char *text = gtk_editable_get_text(g_rdx_comp_entry);
-                size_t len = text ? strlen(text) : 0u;
-                if (len >= 2u && (unsigned char)text[len - 2u] == 0xC3u &&
-                    (unsigned char)text[len - 1u] == 0x97u) {
-                    int chars = 0;
-                    for (size_t i = 0; i < len; i++) {
-                        if (((unsigned char)text[i] & 0xC0u) != 0x80u) chars++;
-                    }
-                    gtk_editable_delete_text(g_rdx_comp_entry, chars - 1, chars);
-                    rdx_entry_insert_here("^");
+                int pos = gtk_editable_get_position(g_rdx_comp_entry);
+                size_t end_off = rdx_char_to_byte(text, pos);
+                if (pos > 0 && end_off >= 2u &&
+                    (unsigned char)text[end_off - 2u] == 0xC3u &&
+                    (unsigned char)text[end_off - 1u] == 0x97u) {
+                    gtk_editable_delete_text(g_rdx_comp_entry, pos - 1, pos);
+                    int p2 = pos - 1;
+                    gtk_editable_insert_text(g_rdx_comp_entry, "^", -1, &p2);
+                    gtk_editable_select_region(g_rdx_comp_entry, p2, p2);
                 }
             } else {
                 rdx_entry_insert_here("×");
@@ -2586,9 +2667,7 @@ static int on_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
                 return 1;
             }
             if (keyval == '[') {
-                int pos = gtk_editable_get_position(g_rdx_comp_entry);
-                gtk_editable_insert_text(g_rdx_comp_entry, "⌈⌉", -1, &pos);
-                gtk_editable_set_position(g_rdx_comp_entry, pos - 1);
+                rdx_entry_insert_pair("⌈⌉");
                 return 1;
             }
         }
@@ -2600,9 +2679,7 @@ static int on_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
             return 1;
         }
         if (keyval == '[') {
-            int pos = gtk_editable_get_position(g_rdx_comp_entry);
-            gtk_editable_insert_text(g_rdx_comp_entry, "⌊⌋", -1, &pos);
-            gtk_editable_set_position(g_rdx_comp_entry, pos - 1);
+            rdx_entry_insert_pair("⌊⌋");
             return 1;
         }
     }
@@ -2618,19 +2695,19 @@ static int on_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
         const char *text = gtk_editable_get_text(g_rdx_comp_entry);
         int pos = gtk_editable_get_position(g_rdx_comp_entry);
         if (text && pos >= 0) {
-            int chars = 0;
-            size_t off = 0u;
             size_t len = strlen(text);
-            while (off < len && chars < pos) {
-                off++;
-                while (off < len && (((unsigned char)text[off] & 0xC0u) == 0x80u)) off++;
-                chars++;
-            }
-            if (chars == pos && off + 3u <= len
+            size_t off = rdx_char_to_byte(text, pos);
+            int chars = rdx_char_count(text);
+            if (pos <= chars && off + 3u <= len
                 && (unsigned char)text[off] == 0xE2u
                 && (unsigned char)text[off + 1u] == 0x8Cu
                 && ((unsigned char)text[off + 2u] == 0x8Bu || (unsigned char)text[off + 2u] == 0x89u)) {
-                gtk_editable_set_position(g_rdx_comp_entry, pos + 1);
+                int np = pos + 1;
+                gtk_editable_set_position(g_rdx_comp_entry, np);
+                gtk_editable_select_region(g_rdx_comp_entry, np, np);
+                if (rdx_trace_enabled()) {
+                    fprintf(stderr, "DBG-SKIP-CLOSER pos=%d text=%s\n", np, text);
+                }
                 return 1;
             }
         }
@@ -2834,6 +2911,7 @@ static void on_conv_map(void *popover, void *data) {
 
 void blood_radix_sync_conv(const char *data) {
     if (!data) data = "";
+    rdx_conv_attach();
     if (strcmp(g_conv_raw, data) == 0) return;
     strncpy(g_conv_raw, data, sizeof g_conv_raw - 1u);
     g_conv_raw[sizeof g_conv_raw - 1u] = '\0';
@@ -2935,9 +3013,285 @@ int64_t blood_radix_take_conv_pick(uint8_t *out, size_t cap) {
     return (int64_t)n;
 }
 
-// ---- Caret restore after undo/redo/history recall ----
-static int64_t g_caret_pos = -1;
+// ---- Conversion value entries: caret/selection tracking + insertion state ----
+static void *g_conv_entries[2] = { NULL, NULL };
+static int32_t g_conv_attach_scheduled = 0;
 
+// Under bare Xvfb gtk_widget_has_focus can stay false even though the entry
+// owns keyboard focus; consult the toplevel's focus widget (walking parents
+// in case GTK focuses an internal child).
+static int rdx_conv_entry_focused(void *entry) {
+    if (!entry) return 0;
+    if (gtk_widget_has_focus(entry)) return 1;
+    void *main_btn = NULL;
+    void *mode_btn = NULL;
+    void *root = rdx_find_root(&main_btn, &mode_btn);
+    if (!root) return 0;
+    void *f = gtk_root_get_focus(root);
+    void *w = f;
+    int guard = 0;
+    while (w && guard < 16) {
+        if (w == entry) return 1;
+        w = gtk_widget_get_parent(w);
+        guard++;
+    }
+    return 0;
+}
+
+static void rdx_conv_capture_row(int row) {
+    if (row < 0 || row > 1) return;
+    void *e = g_conv_entries[row];
+    if (!e) return;
+    const char *text = gtk_editable_get_text(e);
+    int caret = rdx_clamp_pos(text ? text : "", gtk_editable_get_position(e));
+    int s = caret;
+    int se = caret;
+    if (gtk_editable_get_selection_bounds(e, &s, &se)) {
+        s = rdx_clamp_pos(text ? text : "", s);
+        se = rdx_clamp_pos(text ? text : "", se);
+        if (s > se) { int t = s; s = se; se = t; }
+    } else {
+        s = caret;
+        se = caret;
+    }
+    g_conv_last_row = row;
+    g_conv_last_caret = caret;
+    g_conv_last_sel_s = s;
+    g_conv_last_sel_e = se;
+}
+
+static void on_conv_entry_state(void *obj, void *pspec, void *data) {
+    (void)pspec;
+    int row = (int)(intptr_t)data - 1;
+    if (!obj || row < 0 || row > 1) return;
+    if (rdx_conv_entry_focused(obj) || g_conv_last_row == row) {
+        rdx_conv_capture_row(row);
+    }
+}
+
+static void on_conv_entry_changed(void *editable, void *data) {
+    int row = (int)(intptr_t)data - 1;
+    if (!editable || row < 0 || row > 1) return;
+    if (rdx_trace_enabled()) {
+        const char *t = gtk_editable_get_text(editable);
+        fprintf(stderr, "DBG-CONV-TEXT row=%d text=%s\n", row, t ? t : "");
+    }
+    if (rdx_conv_entry_focused(editable)) rdx_conv_capture_row(row);
+}
+
+static int on_conv_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
+                             unsigned int state, void *data) {
+    (void)ctrl;
+    (void)keyval;
+    (void)keycode;
+    (void)state;
+    int row = (int)(intptr_t)data - 1;
+    if (row >= 0 && row <= 1 && g_conv_caret_row == row && g_conv_caret_pos >= 0) {
+        if (row == 0 || row == 1) {
+            void *e = g_conv_entries[row];
+            if (e) {
+                const char *t = gtk_editable_get_text(e);
+                int p = rdx_clamp_pos(t ? t : "", g_conv_caret_pos);
+                gtk_editable_set_position(e, p);
+                gtk_editable_select_region(e, p, p);
+                g_conv_last_row = row;
+                g_conv_last_caret = p;
+                g_conv_last_sel_s = p;
+                g_conv_last_sel_e = p;
+                g_conv_caret_row = -1;
+                g_conv_caret_pos = -1;
+            }
+        }
+    }
+    return 0;
+}
+
+static void rdx_conv_attach(void);
+
+static int rdx_conv_attach_retry_cb(void *data) {
+    (void)data;
+    g_conv_attach_scheduled = 0;
+    rdx_conv_attach();
+    return 0;
+}
+
+static void rdx_conv_attach(void) {
+    if (!gtk_is_initialized()) {
+        if (g_rdx_mode == 4 && !g_conv_attach_scheduled) {
+            g_conv_attach_scheduled = 1;
+            g_timeout_add(50u, rdx_conv_attach_retry_cb, NULL);
+        }
+        return;
+    }
+    void *main_btn = NULL;
+    void *mode_btn = NULL;
+    void *root = rdx_find_root(&main_btn, &mode_btn);
+    if (!root) {
+        g_conv_entries[0] = NULL;
+        g_conv_entries[1] = NULL;
+        if (g_rdx_mode == 4 && !g_conv_attach_scheduled) {
+            g_conv_attach_scheduled = 1;
+            g_timeout_add(50u, rdx_conv_attach_retry_cb, NULL);
+        }
+        return;
+    }
+    const char *classes[2] = { "conv-value-0", "conv-value-1" };
+    int found = 0;
+    for (int i = 0; i < 2; i++) {
+        void *entry = rdx_find_class(root, classes[i]);
+        g_conv_entries[i] = entry;
+        if (!entry) continue;
+        found++;
+        g_object_set_data(entry, "rdx-conv-row", (void *)(intptr_t)(i + 1));
+        if (!g_object_get_data(entry, "rdx-conv-hooked")) {
+            g_object_set_data(entry, "rdx-conv-hooked", (void *)(intptr_t)1);
+            g_signal_connect_data(entry, "notify::has-focus",
+                                  (BloodGCallback)on_conv_entry_state,
+                                  (void *)(intptr_t)(i + 1), NULL, 0);
+            g_signal_connect_data(entry, "notify::cursor-position",
+                                  (BloodGCallback)on_conv_entry_state,
+                                  (void *)(intptr_t)(i + 1), NULL, 0);
+            g_signal_connect_data(entry, "notify::selection-bound",
+                                  (BloodGCallback)on_conv_entry_state,
+                                  (void *)(intptr_t)(i + 1), NULL, 0);
+            g_signal_connect_data(entry, "changed",
+                                  (BloodGCallback)on_conv_entry_changed,
+                                  (void *)(intptr_t)(i + 1), NULL, 0);
+            void *ctl = gtk_event_controller_key_new();
+            gtk_event_controller_set_propagation_phase(ctl, 1); // GTK_PHASE_CAPTURE
+            g_signal_connect_data(ctl, "key-pressed", (BloodGCallback)on_conv_entry_key,
+                                  (void *)(intptr_t)(i + 1), NULL, 0);
+            gtk_widget_add_controller(entry, ctl);
+        }
+        if (rdx_conv_entry_focused(entry)) rdx_conv_capture_row(i);
+    }
+    if (g_rdx_mode == 4 && found < 2 && !g_conv_attach_scheduled) {
+        g_conv_attach_scheduled = 1;
+        g_timeout_add(50u, rdx_conv_attach_retry_cb, NULL);
+    }
+}
+
+int64_t blood_radix_calc_edit_state(uint8_t *out, size_t cap) {
+    if (!gtk_is_initialized() || !out || cap < 8u) return -1;
+    void *main_btn = NULL;
+    void *mode_btn = NULL;
+    void *root = rdx_find_root(&main_btn, &mode_btn);
+    void *entry = root ? rdx_find_class(root, "entry-text") : NULL;
+    if (!entry) return -1;
+    const char *text = gtk_editable_get_text(entry);
+    const char *t = text ? text : "";
+    int caret = 0;
+    int s = 0;
+    int se = 0;
+    if (g_caret_pos >= 0) {
+        caret = rdx_clamp_pos(t, (int)g_caret_pos);
+        s = caret;
+        se = caret;
+    } else {
+        caret = rdx_clamp_pos(t, gtk_editable_get_position(entry));
+        if (gtk_editable_get_selection_bounds(entry, &s, &se)) {
+            s = rdx_clamp_pos(t, s);
+            se = rdx_clamp_pos(t, se);
+            if (s > se) { int tmp = s; s = se; se = tmp; }
+        } else {
+            s = caret;
+            se = caret;
+        }
+    }
+    if (rdx_trace_enabled()) {
+        fprintf(stderr, "DBG-CALC-EDIT caret=%d sel=%d..%d text=%s\n", caret, s, se, t);
+    }
+    int l = snprintf((char *)out, cap, "%d\t%d\t%d", caret, s, se);
+    if (l < 0 || (size_t)l >= cap) return -1;
+    return (int64_t)l;
+}
+
+int64_t blood_radix_conv_edit_state(int32_t hint, uint8_t *out, size_t cap) {
+    if (!gtk_is_initialized() || !out || cap < 8u) return -1;
+    rdx_conv_attach();
+    int row = (hint == 1) ? 1 : 0;
+    if (g_conv_entries[0] && rdx_conv_entry_focused(g_conv_entries[0])) row = 0;
+    else if (g_conv_entries[1] && rdx_conv_entry_focused(g_conv_entries[1])) row = 1;
+    else if (g_conv_last_row >= 0 && g_conv_last_row <= 1 && g_conv_entries[g_conv_last_row]) row = g_conv_last_row;
+    else if (!g_conv_entries[row]) {
+        if (g_conv_entries[0]) row = 0;
+        else if (g_conv_entries[1]) row = 1;
+        else return -1;
+    }
+    void *entry = g_conv_entries[row];
+    if (!entry) return -1;
+    const char *text = gtk_editable_get_text(entry);
+    const char *t = text ? text : "";
+    int caret = 0;
+    int s = 0;
+    int se = 0;
+    if (g_conv_caret_row == row && g_conv_caret_pos >= 0) {
+        caret = rdx_clamp_pos(t, g_conv_caret_pos);
+        s = caret;
+        se = caret;
+    } else if (rdx_conv_entry_focused(entry)) {
+        rdx_conv_capture_row(row);
+        caret = g_conv_last_caret;
+        s = g_conv_last_sel_s;
+        se = g_conv_last_sel_e;
+    } else if (g_conv_last_row == row) {
+        caret = rdx_clamp_pos(t, g_conv_last_caret);
+        s = rdx_clamp_pos(t, g_conv_last_sel_s);
+        se = rdx_clamp_pos(t, g_conv_last_sel_e);
+        if (s > se) { int tmp = s; s = se; se = tmp; }
+    } else {
+        int n = rdx_char_count(t);
+        caret = n;
+        s = n;
+        se = n;
+    }
+    if (rdx_trace_enabled()) {
+        fprintf(stderr, "DBG-CONV-EDIT row=%d caret=%d sel=%d..%d text=%s\n",
+                row, caret, s, se, t);
+    }
+    int l = snprintf((char *)out, cap, "%d\t%d\t%d\t%d", row, caret, s, se);
+    if (l < 0 || (size_t)l >= cap) return -1;
+    return (int64_t)l;
+}
+
+static int rdx_apply_conv_caret_cb(void *data) {
+    (void)data;
+    g_conv_caret_scheduled = 0;
+    if (g_conv_caret_row < 0 || g_conv_caret_pos < 0) return 0;
+    int row = g_conv_caret_row;
+    int pos = g_conv_caret_pos;
+    rdx_conv_attach();
+    void *entry = (row >= 0 && row <= 1) ? g_conv_entries[row] : NULL;
+    if (entry) {
+        const char *t = gtk_editable_get_text(entry);
+        int p = rdx_clamp_pos(t ? t : "", pos);
+        gtk_entry_grab_focus_without_selecting(entry);
+        gtk_editable_set_position(entry, p);
+        gtk_editable_select_region(entry, p, p);
+        g_conv_last_row = row;
+        g_conv_last_caret = p;
+        g_conv_last_sel_s = p;
+        g_conv_last_sel_e = p;
+        if (rdx_trace_enabled()) {
+            fprintf(stderr, "DBG-CONV-CARET row=%d pos=%d text=%s\n", row, p, t ? t : "");
+        }
+    }
+    g_conv_caret_row = -1;
+    g_conv_caret_pos = -1;
+    return 0;
+}
+
+void blood_radix_request_conv_caret(int32_t row, int64_t pos, uint64_t nonce) {
+    (void)nonce;
+    g_conv_caret_row = (row == 1) ? 1 : 0;
+    g_conv_caret_pos = (int32_t)pos;
+    if (!g_conv_caret_scheduled) {
+        g_conv_caret_scheduled = 1;
+        g_timeout_add(30u, rdx_apply_conv_caret_cb, NULL);
+    }
+}
+
+// ---- Caret restore after undo/redo/history recall ----
 static int rdx_apply_caret_cb(void *data) {
     (void)data;
     if (g_caret_pos < 0) return 0;
@@ -2946,10 +3300,14 @@ static int rdx_apply_caret_cb(void *data) {
     void *root = rdx_find_root(&main_btn, &mode_btn);
     void *entry = root ? rdx_find_class(root, "entry-text") : NULL;
     if (entry) {
-        int p = (int)g_caret_pos;
-        gtk_widget_grab_focus(entry);
+        const char *t = gtk_editable_get_text(entry);
+        int p = rdx_clamp_pos(t ? t : "", (int)g_caret_pos);
+        gtk_entry_grab_focus_without_selecting(entry);
         gtk_editable_set_position(entry, p);
         gtk_editable_select_region(entry, p, p);
+        if (rdx_trace_enabled()) {
+            fprintf(stderr, "DBG-CARET pos=%d text=%s\n", p, t ? t : "");
+        }
     }
     g_caret_pos = -1;
     return 0;

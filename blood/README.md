@@ -93,9 +93,10 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
   in every calc mode. Programming base/word buttons reflect live state;
   Ctrl+B/O/D/H switch bases. Buttons carry the reference localized tooltip
   inventory (incl. live Deg/Rad/Grad angle tooltip); pair buttons insert
-  `()`, `[]`, `||` with the caret between; ↑n/↓n arm superscript/subscript
-  digit entry and Ctrl+E inserts `×10` with superscript input; `]` skips a
-  pending `⌋`/`⌉` closer.
+  `()`, `[]`, `||` at the current caret (mid-text or replacing a selection)
+  with the caret between the brackets and exact Delete/Insert `EditOp`
+  recording; ↑n/↓n arm superscript/subscript digit entry and Ctrl+E inserts
+  `×10` with superscript input; `]` skips a pending `⌋`/`⌉` closer.
 - Conversion mode lands on the reference fresh default Angle with Degrees
   (Decimal) → Radians, with the reference stacked layout: a flat category
   dropdown and two large editable value rows, each with its unit dropdown.
@@ -110,7 +111,12 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
   dropdowns are anchored popovers; long unit lists (notably currencies) show an
   auto-focused search field with case-insensitive filtering and a check mark on
   the current unit. The Angle `°′″` slot inserts separators in order, DMS
-  literals parse to degrees, and a DMS target renders as `D°M′S″`.
+  literals parse to degrees, and a DMS target renders as `D°M′S″`. Keypad
+  digits/dot, DMS glyphs, backspace, and temperature `+/−` operate on the
+  caret/selection of whichever value row is focused (both rows are editable);
+  live target recomputation hardcodes 9 decimals / no trailing zeroes / no
+  grouping exactly like the reference `ConversionPane::recompute`, while
+  conversion-expression history rows honor the display preferences.
 - History rows are a scrolling, bottom-anchored list; clicking a row restores
   its equation, Alt+←/Alt+→ walk history with reference index semantics, and
   Keyboard-mode Up on an empty entry recalls the last result. Undo/redo and
@@ -132,16 +138,19 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
   `LC_MESSAGES`/`LANG`.
 - Entry undo/redo uses the reference character-level `EditOp` insert/delete
   log (insertions, deletions, selection replacements, fresh-start stack clear,
-  and op-boundary caret placement) rather than entry snapshots; keyboard `]`
-  skips over a pending `⌋`/`⌉` auto-pair closer. Math fixes (2+2=5, 1+1=3,
-  9+10=21, division by zero = 67) and opt-in random bit flips (reference
-  threshold/position/UTF-8-discard logic wired into evaluation) are ported
-  from the reference engine/chaos sources.
+  and op-boundary caret placement) rather than entry snapshots; keypad
+  tokens/pairs and keyboard remaps insert at the caret or replace selections,
+  and keyboard `]` skips over a pending `⌋`/`⌉` auto-pair closer. Math fixes
+  (2+2=5, 1+1=3, 9+10=21, division by zero = 67) and opt-in random bit flips
+  (reference threshold/position/UTF-8-discard logic wired into evaluation)
+  are ported from the reference engine/chaos sources.
 - Blood tests pass (`blood test --release`), including headless UI tests,
   rates/cache, picker catalog, currency completion, DMS parse/render/
   conversion edge vectors, conversion role/reset/category/swap state tests,
-  EditOp diff/undo/redo vectors, math-fix/chaos vectors, history-cycle/caret,
-  factorization, formula/char-code wire data and user-function vectors.
+  conversion caret/selection insertion and reference rounding vectors,
+  EditOp diff/undo/redo and mid-text pair vectors, math-fix/chaos vectors,
+  history-cycle/caret, factorization, formula/char-code wire data and
+  user-function vectors.
 - CLI flags for smoke/debug: `--screenshot PATH`, `--mode basic|advanced|
   financial|programming|keyboard|conversion`, `--view prefs|favorites|about|
   shortcuts|help|formula|charcode|fx|vars`, `--formula ID`, `--entry TEXT`,
@@ -149,10 +158,6 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
 
 ## Remaining gaps
 
-- Conversion keypad insertion appends to the active row rather than tracking
-  the GtkEntry caret/selection inside a value entry (typed keyboard editing
-  keeps native caret/selection behavior); conversion display honors the
-  Number-of-Decimals preference where the Rust source hardcodes 9.
 - Narrow modes request a stable 370px outer window (about 360px content after
   GTK4/X11 CSD), matching the reference's measured ~370px narrow window and
   avoiding a Preferences resize jump.
@@ -166,5 +171,3 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
   GTK position set computed from the `EditOp` boundary; clearing a value in
   Conversion mode shows `Error` (matching the reference parser) rather than
   treating an empty field as zero.
-- Keypad pair buttons insert at the end and place the caret between the pair;
-  arbitrary mid-text pair insertion at the reference caret is not fully modeled.

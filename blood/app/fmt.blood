@@ -48,56 +48,64 @@ priv fn group_int(int_part: str) -> str {
 }
 
 /// Fixed decimal rounding (half away from zero), optional trailing zeroes,
-/// optional thousands grouping, U+2212 minus.
+/// optional thousands grouping, U+2212 minus. Mirrors src/fmt.rs::plain:
+/// `v == 0` is always "0"; nonzero values that round to zero keep the sign
+/// (`−0`); integer and fractional parts are split after rounding so large
+/// plain magnitudes below the automatic scientific threshold stay plain.
 pub fn plain(v: f64, decimals: u32, trailing: bool, group: bool) -> str {
     if std.f64.is_nan(v) { return "NaN" }
     if std.f64.is_infinite(v) { return if v < 0.0 { "−∞" } else { "∞" } }
-    if v == 0.0 {
-        if trailing && decimals > 0u32 {
-            let s = std.bytes.Bytes.new()
-            s.push_str("0.")
-            let i: u32 = 0u32
-            while i < decimals { s.push_str("0"); i += 1u32 }
-            return s.to_str() ?? "0"
-        }
-        return "0"
-    }
+    if v == 0.0 { return "0" }
     let neg = v < 0.0
     let mag = std.f64.abs(v)
     let dec = if decimals > 15u32 { 15u32 } else { decimals }
     let factor = std.f64.pow(10.0, dec.to_f64())
-    let scaled = std.f64.floor(mag * factor + 0.5)
-    if !std.f64.is_finite(scaled) || scaled >= 1e18 {
-        return sci(v, dec, trailing)
-    }
-    let raw = std.text.show(scaled.to_u64())
-    let digits = raw
-    if digits.len() <= dec.to_u64() {
+    let rounded = std.f64.floor(mag * factor + 0.5) / factor
+    if !std.f64.is_finite(rounded) { return sci(v, dec, trailing) }
+    let ip_f = std.f64.floor(rounded)
+    if ip_f >= 1.8e19 { return sci(v, dec, trailing) }
+    let ip = ip_f.to_u64()
+    let factor_u: u64 = 1u64
+    let fi: u32 = 0u32
+    while fi < dec { factor_u *= 10u64; fi += 1u32 }
+    let frac_f = rounded - ip_f
+    let fs_raw = std.f64.floor(frac_f * factor + 0.5)
+    let carry = fs_raw >= factor_u.to_f64()
+    if carry { ip += 1u64 }
+    let fs = if carry { 0u64 } else { fs_raw.to_u64() }
+    let frac = ""
+    if dec > 0u32 {
         let pad = std.bytes.Bytes.new()
-        let p: u64 = 0u64
-        while p < dec.to_u64() + 1u64 - digits.len() { pad.push_str("0"); p += 1u64 }
-        pad.push_str(digits)
-        digits = pad.to_str() ?? digits
+        let raw = std.text.show(fs)
+        if raw.len() < dec.to_u64() {
+            let p: u64 = 0u64
+            while p < dec.to_u64() - raw.len() { pad.push_str("0"); p += 1u64 }
+        }
+        pad.push_str(raw)
+        frac = pad.to_str() ?? ""
+        if !trailing {
+            let k = frac.len()
+            while k > 0u64 && frac.byte(k - 1u64) == 48u8 { k -= 1u64 }
+            frac = frac[0u64..k].clone()
+        }
     }
-    let split_at = digits.len() - dec.to_u64()
-    let int_part = digits[0u64..split_at].clone()
-    let frac_raw = digits[split_at..].clone()
-    let frac = frac_raw
-    if !trailing {
-        let k = frac.len()
-        while k > 0u64 && frac.byte(k - 1u64) == 48u8 { k -= 1u64 }
-        frac = frac[0u64..k].clone()
+    let int_part = std.text.show(ip)
+    // Reference trims trailing '0' from the whole formatted string when
+    // trailing is off. With decimals == 0 there is no '.', so a rounded zero
+    // (or trailing integer zeroes) is trimmed too; preserve that edge.
+    if dec == 0u32 && !trailing {
+        let k = int_part.len()
+        while k > 0u64 && int_part.byte(k - 1u64) == 48u8 { k -= 1u64 }
+        int_part = int_part[0u64..k].clone()
     }
     let body = int_part.clone()
-    if !frac.is_empty() {
-        body = "${int_part}.${frac}"
-    }
+    if !frac.is_empty() { body = "${int_part}.${frac}" }
     if group {
         body = group_int(int_part.clone())
         if !frac.is_empty() { body = "${body}.${frac}" }
     }
-    if neg && scaled > 0.0 { return "−${body}" }
-    body
+    if neg { return "−${body.clone()}" }
+    body.clone()
 }
 
 pub fn sci(v: f64, decimals: u32, trailing: bool) -> str {
@@ -182,4 +190,33 @@ test "fmt_plain_group_and_sci" {
     assert to_base(mut 255u64, 16u32) == "FF"
     assert to_base(mut 10u64, 2u32) == "1010"
     assert json_escape("a\"b") == "a\\\"b"
+}
+
+test "fmt_reference_rounding_and_thresholds" {
+    // src/fmt.rs::plain: v == 0 is always "0" (even with trailing), a
+    // negative nonzero that rounds to zero keeps its sign.
+    assert plain(0.0, 6u32, true, false) == "0"
+    assert plain(-0.0, 0u32, false, false) == "0"
+    assert plain(0.4, 0u32, false, false) == ""
+    assert plain(-0.4, 0u32, false, false) == "−"
+    assert plain(20.0, 0u32, false, false) == "2"
+    assert plain(-0.04, 1u32, false, false) == "−0"
+    assert plain(2.5, 0u32, true, false) == "3"
+    assert plain(-2.5, 0u32, false, false) == "−3"
+    assert plain(0.125, 2u32, false, false) == "0.13"
+    assert plain(2.05, 3u32, true, false) == "2.050"
+    assert plain(-1234.5, 1u32, true, true) == "−1,234.5"
+    // Large plain values below the automatic scientific threshold stay plain
+    // (no integer-overflow fallback to sci).
+    assert plain(1234567890.5, 9u32, false, false) == "1234567890.5"
+    assert plain(10000000000.0, 9u32, false, false) == "10000000000"
+    assert automatic(100000000000.0, 9u32, false, false) == "100000000000"
+    assert automatic(31000000000.0, 9u32, false, false) == "31000000000"
+    // Automatic threshold + scientific formatting vectors from docs/06-07.
+    assert automatic(1000000000000.0, 9u32, false, false) == "1×10¹²"
+    assert automatic(0.000001, 9u32, false, false) == "0.000001"
+    assert automatic(0.0000009, 9u32, false, false) == "9×10⁻⁷"
+    assert automatic(-0.0000009, 9u32, false, false) == "−9×10⁻⁷"
+    assert sci(9.9999999999, 9u32, false) == "1×10¹"
+    assert automatic(30857000000000000.0 / 1.8288, 9u32, false, false) == "1.687281277×10¹⁶"
 }
