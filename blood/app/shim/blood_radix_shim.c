@@ -366,6 +366,8 @@ static int32_t g_rdx_cached_history = -1;
 static void *g_rdx_cached_main_btn = NULL;
 static void *g_rdx_cached_mode_btn = NULL;
 static int32_t g_rdx_mode = 0;
+static int32_t g_rdx_super_mode = 0;
+static int32_t g_rdx_sub_mode = 0;
 
 static const char *MODE_KEY_BY_INDEX(int32_t i) {
     static const char *keys[6] = { "basic", "advanced", "financial", "programming", "conversion", "keyboard" };
@@ -544,6 +546,15 @@ void blood_radix_sync_dialog(int32_t kind, const char *data);
 static void rdx_apply_pickers(void *root, const char *fx_data, const char *vars_data);
 static void rdx_comp_attach(void);
 static void rdx_history_autoscroll(void *root);
+extern void *gtk_scrolled_window_get_vadjustment(void *sw);
+extern double gtk_adjustment_get_upper(void *adj);
+extern void gtk_adjustment_set_value(void *adj, double value);
+static void rdx_history_scroll_top(void *root) {
+    if (!root) return;
+    void *sw = rdx_find_class(root, "history-scroll");
+    void *adj = sw ? gtk_scrolled_window_get_vadjustment(sw) : NULL;
+    if (adj) gtk_adjustment_set_value(adj, 0.0);
+}
 
 static char g_rdx_pending_labels[4096] = "";
 static int32_t g_rdx_pending_mode = 0;
@@ -612,6 +623,7 @@ static void rdx_schedule_dialog_retry(int32_t kind, const char *data) {
 // separated localized labels: menu items, section headers, and mode labels.
 void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t scheme, int32_t has_history, const char *fx_data, const char *vars_data) {
     if (!gtk_is_initialized()) return;
+    int32_t mode_changed = (g_rdx_mode != mode);
     g_rdx_mode = mode;
     void *main_btn = NULL;
     void *mode_btn = NULL;
@@ -621,6 +633,9 @@ void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t
         return;
     }
     g_rdx_retry_count = 0;
+    // Reference apply_mode_chrome: a mode switch resets the history scroll to
+    // the top (only new rows auto-scroll to the bottom).
+    if (mode_changed) rdx_history_scroll_top(win);
     void *app = gtk_window_get_application(win);
     if (!app) return;
     rdx_ensure_actions(app);
@@ -1612,6 +1627,12 @@ static void rdx_insert_into_entry(const char *text) {
     void *entry = rdx_find_class(root, "entry-text");
     if (!entry) return;
     int pos = gtk_editable_get_position(entry);
+    int sel_s = 0;
+    int sel_e = 0;
+    if (gtk_editable_get_selection_bounds(entry, &sel_s, &sel_e) && sel_s != sel_e) {
+        gtk_editable_delete_text(entry, sel_s, sel_e);
+        pos = sel_s;
+    }
     const char *cur = gtk_editable_get_text(entry);
     int chars = 0;
     if (cur) {
@@ -2424,7 +2445,13 @@ static void on_comp_destroy(void *widget, void *data) {
 
 static void rdx_entry_insert_here(const char *s) {
     if (!g_rdx_comp_entry || !s) return;
+    int sel_s = 0;
+    int sel_e = 0;
     int pos = gtk_editable_get_position(g_rdx_comp_entry);
+    if (gtk_editable_get_selection_bounds(g_rdx_comp_entry, &sel_s, &sel_e) && sel_s != sel_e) {
+        gtk_editable_delete_text(g_rdx_comp_entry, sel_s, sel_e);
+        pos = sel_s;
+    }
     gtk_editable_insert_text(g_rdx_comp_entry, s, -1, &pos);
     gtk_editable_select_region(g_rdx_comp_entry, pos, pos);
 }
@@ -2486,7 +2513,9 @@ static int on_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
         int s = 0;
         int e = 0;
         if (gtk_editable_get_selection_bounds(g_rdx_comp_entry, &s, &e) && s != e) {
-            gtk_editable_select_region(g_rdx_comp_entry, e, e);
+            int caret = gtk_editable_get_position(g_rdx_comp_entry);
+            gtk_editable_set_position(g_rdx_comp_entry, caret);
+            gtk_editable_select_region(g_rdx_comp_entry, caret, caret);
             return 1;
         }
         if (g_rdx_app) g_action_group_activate_action(g_rdx_app, "calc-clear", NULL);
@@ -2529,25 +2558,39 @@ static int on_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
         rdx_entry_insert_here("÷");
         return 1;
     }
-    if (mods == 4u) { // Ctrl combos
-        if (kv == 'r') { rdx_entry_insert_here("√"); return 1; }
-        if (kv == 'i') { rdx_entry_insert_here("⁻¹"); return 1; }
-        if (kv == 'p') { rdx_entry_insert_here("π"); return 1; }
-        if (kv == 't') { rdx_entry_insert_here("τ"); return 1; }
-        if (kv == 'e') { rdx_entry_insert_here("×10^"); return 1; }
-        if (keyval == '\'') { rdx_entry_insert_here("°"); return 1; }
-        if (keyval == '2') { rdx_entry_insert_here("²"); return 1; }
-        if (keyval == '-') { rdx_entry_insert_here("⁻"); return 1; }
-        if (keyval >= '0' && keyval <= '9') {
-            static const char *sup[10] = { "⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹" };
-            rdx_entry_insert_here(sup[keyval - '0']);
+    if (mods == 4u || mods == 5u) { // Ctrl combos (plus Shift for redo)
+        if (kv == 'z') {
+            if (g_rdx_app) {
+                g_action_group_activate_action(g_rdx_app, (mods & 1u) ? "redo" : "undo", NULL);
+            }
             return 1;
         }
-        if (keyval == '[') {
-            int pos = gtk_editable_get_position(g_rdx_comp_entry);
-            gtk_editable_insert_text(g_rdx_comp_entry, "⌈⌉", -1, &pos);
-            gtk_editable_set_position(g_rdx_comp_entry, pos - 1);
-            return 1;
+        if (mods == 4u) {
+            if (kv == 'r') { rdx_entry_insert_here("√"); return 1; }
+            if (kv == 'i') { rdx_entry_insert_here("⁻¹"); return 1; }
+            if (kv == 'p') { rdx_entry_insert_here("π"); return 1; }
+            if (kv == 't') { rdx_entry_insert_here("τ"); return 1; }
+            if (kv == 'e') {
+                rdx_entry_insert_here("×10");
+                g_rdx_super_mode = 1;
+                g_rdx_sub_mode = 0;
+                if (g_rdx_app) g_action_group_activate_action(g_rdx_app, "arm-super", NULL);
+                return 1;
+            }
+            if (keyval == '\'') { rdx_entry_insert_here("°"); return 1; }
+            if (keyval == '2') { rdx_entry_insert_here("²"); return 1; }
+            if (keyval == '-') { rdx_entry_insert_here("⁻"); return 1; }
+            if (keyval >= '0' && keyval <= '9') {
+                static const char *sup[10] = { "⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹" };
+                rdx_entry_insert_here(sup[keyval - '0']);
+                return 1;
+            }
+            if (keyval == '[') {
+                int pos = gtk_editable_get_position(g_rdx_comp_entry);
+                gtk_editable_insert_text(g_rdx_comp_entry, "⌈⌉", -1, &pos);
+                gtk_editable_set_position(g_rdx_comp_entry, pos - 1);
+                return 1;
+            }
         }
     }
     if (mods == 8u) { // Alt combos
@@ -2563,23 +2606,31 @@ static int on_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
             return 1;
         }
     }
+    // Armed ↑n / ↓n / Ctrl+E modes map typed ASCII digits to glyphs.
+    if (mods == 0u && keyval >= '0' && keyval <= '9' && (g_rdx_super_mode || g_rdx_sub_mode)) {
+        static const char *sup[10] = { "⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹" };
+        static const char *sub[10] = { "₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉" };
+        rdx_entry_insert_here(g_rdx_super_mode ? sup[keyval - '0'] : sub[keyval - '0']);
+        return 1;
+    }
+    // ']' skips over a pending ⌋ / ⌉ closer (reference auto-pair skip).
     if (keyval == ']' && mods == 0u) {
-        // Skip over a pending floor/ceiling closer (reference win.rs
-        // bracket-close auto-pair semantics: ] moves past ⌋ or ⌉ at caret).
         const char *text = gtk_editable_get_text(g_rdx_comp_entry);
         int pos = gtk_editable_get_position(g_rdx_comp_entry);
         if (text && pos >= 0) {
-            const char *p = text;
-            int idx = 0;
-            while (*p && idx < pos) {
-                p++;
-                while (*p && ((unsigned char)*p & 0xC0u) == 0x80u) p++;
-                idx++;
+            int chars = 0;
+            size_t off = 0u;
+            size_t len = strlen(text);
+            while (off < len && chars < pos) {
+                off++;
+                while (off < len && (((unsigned char)text[off] & 0xC0u) == 0x80u)) off++;
+                chars++;
             }
-            if ((unsigned char)p[0] == 0xE2u && (unsigned char)p[1] == 0x8Cu
-                && ((unsigned char)p[2] == 0x8Bu || (unsigned char)p[2] == 0x89u)) {
+            if (chars == pos && off + 3u <= len
+                && (unsigned char)text[off] == 0xE2u
+                && (unsigned char)text[off + 1u] == 0x8Cu
+                && ((unsigned char)text[off + 2u] == 0x8Bu || (unsigned char)text[off + 2u] == 0x89u)) {
                 gtk_editable_set_position(g_rdx_comp_entry, pos + 1);
-                gtk_editable_select_region(g_rdx_comp_entry, pos + 1, pos + 1);
                 return 1;
             }
         }
@@ -2704,6 +2755,14 @@ static int32_t g_conv_sel_to = 0;
 static char g_conv_raw[20000] = "";
 static char g_conv_pending[320] = "";
 static int32_t g_conv_pending_set = 0;
+static char g_conv_search_ph[96] = "Search...";
+
+// Superscript/subscript entry modes synced from Blood state (↑n/↓n and
+// Ctrl+E); keyboard digit input is mapped to glyphs while armed.
+void blood_radix_set_input_modes(int32_t sup, int32_t sub) {
+    g_rdx_super_mode = sup ? 1 : 0;
+    g_rdx_sub_mode = sub ? 1 : 0;
+}
 
 static void rdx_conv_fill(struct RdxConvCtx *ctx, const char *filter) {
     if (!ctx || !ctx->list) return;
@@ -2783,6 +2842,7 @@ void blood_radix_sync_conv(const char *data) {
     g_conv_sel_cat = 0;
     g_conv_sel_from = 0;
     g_conv_sel_to = 0;
+    g_conv_search_ph[0] = '\0';
     size_t total = strlen(data);
     size_t start = 0u;
     while (start <= total) {
@@ -2803,6 +2863,8 @@ void blood_radix_sync_conv(const char *data) {
             } else if (strcmp(tag, "U") == 0 && g_conv_nunits < RDX_CONV_MAX_UNITS) {
                 rdx_copy_field(line, len, 1, g_conv_units[g_conv_nunits], sizeof g_conv_units[0]);
                 g_conv_nunits++;
+            } else if (strcmp(tag, "S") == 0) {
+                rdx_copy_field(line, len, 1, g_conv_search_ph, sizeof g_conv_search_ph);
             }
         }
         if (end >= total) break;
@@ -2833,7 +2895,7 @@ void blood_radix_open_conv(int32_t kind) {
         gtk_widget_set_margin_top(vbox, 8);
         gtk_widget_set_margin_bottom(vbox, 8);
         void *search = gtk_search_entry_new();
-        gtk_search_entry_set_placeholder_text(search, "Search...");
+        gtk_search_entry_set_placeholder_text(search, g_conv_search_ph[0] ? g_conv_search_ph : "Search...");
         ctx->search = search;
         void *list = gtk_list_box_new();
         gtk_widget_add_css_class(list, "boxed-list");
@@ -2853,6 +2915,9 @@ void blood_radix_open_conv(int32_t kind) {
         g_object_set_data_full(pop, "rdx-conv-ctx", ctx, free);
         g_object_set_data(btn, "rdx-conv-pop", pop);
         g_object_set_data(btn, "rdx-conv-ctx", ctx);
+    }
+    if (ctx->search) {
+        gtk_search_entry_set_placeholder_text(ctx->search, g_conv_search_ph[0] ? g_conv_search_ph : "Search...");
     }
     rdx_conv_fill(ctx, "");
     int32_t n = kind == 0 ? g_conv_ncats : g_conv_nunits;
@@ -2882,6 +2947,7 @@ static int rdx_apply_caret_cb(void *data) {
     void *entry = root ? rdx_find_class(root, "entry-text") : NULL;
     if (entry) {
         int p = (int)g_caret_pos;
+        gtk_widget_grab_focus(entry);
         gtk_editable_set_position(entry, p);
         gtk_editable_select_region(entry, p, p);
     }
@@ -2918,7 +2984,7 @@ static int rdx_hist_scroll_cb(void *data) {
         child = gtk_widget_get_next_sibling(child);
     }
     int32_t first = g_rdx_hist_rows < 0;
-    if (!first && n > g_rdx_hist_rows) {
+    if (first || n > g_rdx_hist_rows) {
         void *sw = rdx_find_class(root, "history-scroll");
         void *adj = sw ? gtk_scrolled_window_get_vadjustment(sw) : NULL;
         if (adj) gtk_adjustment_set_value(adj, gtk_adjustment_get_upper(adj));

@@ -52,7 +52,21 @@ pub fn category_slot(cat: u32) -> str {
 }
 
 pub fn category_units(cat: u32) -> Vec<str> {
-    if cat == 2u32 { return currency_names() }
+    if cat == 2u32 {
+        let cs = currencies()
+        let out: Vec<str> = []
+        let i: u64 = 0u64
+        while i < cs.len() {
+            out.push(cs[i].1.clone())
+            i += 1u64
+        }
+        out.sort_by({ (a: str, b: str) -> Ordering =>
+            let al = lower_ascii(a)
+            let bl = lower_ascii(b)
+            if al < bl { .Less } else if al > bl { .Greater } else { .Equal }
+        })
+        return out
+    }
     if cat == 9u32 { return ["Binary", "Octal", "Decimal", "Hexadecimal"] }
     if cat == 12u32 { return ["Celsius", "Fahrenheit", "Kelvin", "Rankine"] }
     unit_names(cat)

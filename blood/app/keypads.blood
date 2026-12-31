@@ -74,7 +74,7 @@ fn basic_rows() -> Vec<PadRow> {
         PadRow { items: [
             digit("0"), tok("kp_dot", ".", ".", "radix-btn"),
             tok("kp_pow", "^", "^", "radix-btn"),
-            tok("kp_sqrt", "√", "√(", "radix-btn"),
+            tok("kp_sqrt", "√", "√", "radix-btn"),
         ] }
     ]
 }
@@ -86,7 +86,7 @@ fn advanced_rows(inverse: bool, lang: u32) -> Vec<PadRow> {
             tok("kp_sq", if inverse { "√" } else { "x²" }, if inverse { "√(" } else { "²" }, "radix-btn")
             tok("kp_pow", "xʸ", "^", "radix-btn")
             tok("kp_conj", "conj", "conj(", "radix-btn")
-            tok("kp_invx", "x⁻¹", "^(-1)", "radix-btn")
+            tok("kp_invx", "x⁻¹", "⁻¹", "radix-btn")
             clear_btn(), sup_btn(), sub_btn()
             tok("kp_div", "÷", "÷", "radix-btn")
             tok("kp_mod", "mod", "mod ", "radix-btn")
@@ -138,7 +138,7 @@ fn financial_rows(inverse: bool, lang: u32) -> Vec<PadRow> {
     [
         PadRow { items: [
             act("kp_inv", "⇧⁻¹", "inverse", "radix-btn inverse-toggle")
-            inv_btn("kp_sq", "x²", "²", "√", "√(", inverse)
+            inv_btn("kp_sq", "x²", "²", "√", "√", inverse)
             tok("kp_pow", "xʸ", "^", "radix-btn")
             inv_btn("kp_log", "log", "log(", "10ˣ", "10^(", inverse)
             inv_btn("kp_ln", "ln", "ln(", "eˣ", "e^(", inverse)
@@ -197,7 +197,7 @@ fn programming_rows(inverse: bool, lang: u32, base: u32, word_bits: u32) -> Vec<
     [
         PadRow { items: [
             act("kp_inv", "⇧⁻¹", "inverse", "radix-btn inverse-toggle")
-            inv_btn("kp_sq", "x²", "²", "√", "√(", inverse)
+            inv_btn("kp_sq", "x²", "²", "√", "√", inverse)
             tok("kp_pow", "xʸ", "^", "radix-btn")
             tok("kp_twos", "twos", "twos(", "radix-btn")
             tok("kp_round", "[x]", "[ ]", "radix-btn")
@@ -268,6 +268,77 @@ fn conversion_rows(cat: u32, slot: str, lang: u32) -> Vec<PadRow> {
     rows
 }
 
+/// Localized keypad-button tooltip (docs/02 §11 inventory, porting
+/// src/keypads.rs tooltip strings). Action buttons take precedence; digit
+/// buttons intentionally have no tooltip (reference `digit()` tooltip "").
+pub fn keypad_tooltip(lang: u32, action: str, label: str) -> str {
+    if action == "clear" { return tr(lang, "Clear Display [Escape]") }
+    if action == "conv_clear" { return tr(lang, "Clear") }
+    if action == "conv_swap" { return tr(lang, "Swap Units") }
+    if action == "conv_bs" { return tr(lang, "Backspace") }
+    if action == "conv_slot" {
+        if label == "ⓘ" { return tr(lang, "Exchange Rate Details") }
+        if label == "°′″" { return tr(lang, "Degrees, minutes, seconds") }
+        return ""
+    }
+    if action == "equals" { return tr(lang, "Calculate [=]") }
+    if action == "super" { return tr(lang, "Superscript Mode [Ctrl]") }
+    if action == "sub" { return tr(lang, "Subscript Mode") }
+    if action == "inverse" { return tr(lang, "Inverse Functions") }
+    if action == "factor" { return tr(lang, "Factorize [Ctrl+F]") }
+    if action == "charcode" { return tr(lang, "Insert Character Code") }
+    if action == "angle" { return tr(lang, "Angle Unit: Degrees") }
+    if action == "currency_conv" { return label.clone() }
+    if action.starts_with("formula:") { return label.clone() }
+    match label {
+        "×" => tr(lang, "Multiply [*]"),
+        "÷" => tr(lang, "Divide [/]"),
+        "−" => tr(lang, "Subtract [-]"),
+        "+" => tr(lang, "Add [+]"),
+        "%" => tr(lang, "Percentage [%]"),
+        "mod" => tr(lang, "Modulus Divide"),
+        "( )" => tr(lang, "Group [()]"),
+        "[x]" => tr(lang, "Round to Nearest Integer [x]"),
+        "|x|" => tr(lang, "Absolute Value [| |]"),
+        "√" => tr(lang, "Square Root [Ctrl+R]"),
+        "^" => tr(lang, "Square / Power [^]"),
+        "x²" => tr(lang, "Square [Ctrl+2]"),
+        "xʸ" => tr(lang, "Power"),
+        "x⁻¹" => tr(lang, "Inverse [Ctrl+I]"),
+        "conj" => tr(lang, "Complex Conjugate"),
+        "sin" | "sin⁻¹" => tr(lang, "Sine"),
+        "cos" | "cos⁻¹" => tr(lang, "Cosine"),
+        "tan" | "tan⁻¹" => tr(lang, "Tangent"),
+        "sinh" | "sinh⁻¹" => tr(lang, "Hyperbolic Sine"),
+        "cosh" | "cosh⁻¹" => tr(lang, "Hyperbolic Cosine"),
+        "tanh" | "tanh⁻¹" => tr(lang, "Hyperbolic Tangent"),
+        "log" | "10ˣ" => tr(lang, "Common Logarithm"),
+        "ln" | "eˣ" => tr(lang, "Natural Logarithm"),
+        "log₂" | "2ˣ" => tr(lang, "Binary Logarithm"),
+        "logᵧ" => tr(lang, "Logarithm log(x;base)"),
+        "Arg" => tr(lang, "Complex Argument"),
+        "Re" => tr(lang, "Real Part"),
+        "Im" => tr(lang, "Imaginary Part"),
+        "x!" => tr(lang, "Factorial [!]"),
+        "π" => tr(lang, "Pi [Ctrl+P]"),
+        "e" => tr(lang, "Euler's Number"),
+        "i" => tr(lang, "Imaginary Unit"),
+        "." => tr(lang, "Decimal Point [.]"),
+        "twos" => tr(lang, "Two's Complement"),
+        "swap" => tr(lang, "Swap Endianness"),
+        "∧" => tr(lang, "Bitwise AND"),
+        "∨" => tr(lang, "Bitwise OR"),
+        "⊻" => tr(lang, "Bitwise Exclusive OR"),
+        "¬" => tr(lang, "Bitwise NOT"),
+        "«" => tr(lang, "Left Shift [<<]"),
+        "»" => tr(lang, "Right Shift [>>]"),
+        "int" => tr(lang, "Integer Part"),
+        "frac" => tr(lang, "Fractional Part"),
+        "Deg" | "Rad" | "Grad" => tr(lang, "Angle Unit: Degrees"),
+        _ => ""
+    }
+}
+
 pub fn keypad(mode: u32, inverse: bool, base: u32, cat: u32, slot: str, lang: u32, word_bits: u32) -> Vec<PadRow> {
     match mode {
         0u32 => basic_rows()
@@ -311,8 +382,8 @@ pub fn function_catalog() -> Vec<(str, str, str)> {
         ("Logarithms", "log₁₀", "log10(")
         ("Logarithms", "eˣ", "e^(")
         ("Logarithms", "10ˣ", "10^(")
-        ("Rounding", "[x]", "[ ]")
-        ("Rounding", "|x|", "| |")
+        ("Rounding", "[x]", "[]")
+        ("Rounding", "|x|", "||")
         ("Rounding", "int", "int(")
         ("Rounding", "frac", "frac(")
         ("Rounding", "floor", "floor(")
