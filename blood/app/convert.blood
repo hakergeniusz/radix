@@ -159,6 +159,136 @@ pub fn convert(
     automatic(val * f1 / f2, decimals, trailing, group)
 }
 
+/// The Angle unit whose value is a degrees/minutes/seconds literal or target.
+pub const DMS_UNIT: str = "Degrees (D°M'S\")"
+const DEG_UNIT: str = "Degrees (Decimal)"
+
+/// Does the text carry any DMS separator glyph (° ′ ″)?
+pub fn angle_has_dms(text: str) -> bool {
+    text.contains("°") || text.contains("′") || text.contains("″")
+}
+
+fn dms_parse_number(s: str) -> Option<f64> {
+    if s.is_empty() { return .Some(0.0) }
+    let v = try { std.num.parse_f64(s)? }
+        catch { std.Malformed { .. } => return .None }
+    .Some(v)
+}
+
+/// Parse a DMS literal into decimal degrees, porting parse_angle_degrees in
+/// src/convert.rs. Glyphs are separators: number before ° is degrees, between
+/// ° and ′ minutes, between ′ and ″ seconds; a number after ″ is invalid.
+pub fn angle_parse_degrees(text: str) -> Option<f64> {
+    let parts: [f64; 3] = [0.0f64, 0.0f64, 0.0f64]
+    let filled: [bool; 3] = [false, false, false]
+    let num = std.bytes.Bytes.new()
+    let slot: u64 = 0u64
+    let after_sec = false
+    let neg = false
+    let sign_seen = false
+    for cp in text.chars() {
+        let c = cp.to_u64()
+        if (c >= 48u64 && c <= 57u64) || c == 46u64 {
+            num.push_byte(c.to_u8())
+        } else if c == 176u64 || c == 8242u64 || c == 8243u64 {
+            let idx: u64 = if c == 176u64 { 0u64 } else if c == 8242u64 { 1u64 } else { 2u64 }
+            let ns = num.to_str() ?? ""
+            let v = match dms_parse_number(ns) {
+                .Some(x) => x
+                .None => return .None
+            }
+            let had_num = num.len() > 0u64
+            num.clear()
+            if c == 8243u64 {
+                if !filled[2u64] && had_num {
+                    parts[2u64] = v
+                    filled[2u64] = true
+                }
+            } else if idx < 2u64 {
+                if !filled[idx] {
+                    parts[idx] = v
+                    filled[idx] = true
+                } else if had_num {
+                    return .None
+                }
+            }
+            slot = idx + 1u64
+            if c == 8243u64 { after_sec = true }
+        } else if c == 45u64 || c == 8722u64 {
+            // Leading ASCII/minus sign only; a sign after a marker is invalid.
+            if !sign_seen && slot == 0u64 && num.len() == 0u64 {
+                neg = true
+                sign_seen = true
+            } else {
+                return .None
+            }
+        } else if c <= 32u64 {
+            // whitespace
+        } else {
+            return .None
+        }
+    }
+    if after_sec && num.len() > 0u64 { return .None }
+    if num.len() > 0u64 {
+        if slot > 2u64 || filled[slot] { return .None }
+        let ns = num.to_str() ?? ""
+        let v = match dms_parse_number(ns) {
+            .Some(x) => x
+            .None => return .None
+        }
+        parts[slot] = v
+    }
+    let deg = parts[0u64] + parts[1u64] / 60.0 + parts[2u64] / 3600.0
+    .Some(if neg { 0.0f64 - deg } else { deg })
+}
+
+/// Render decimal degrees as integer DMS, e.g. 12.5 -> "12°30′0″".
+pub fn angle_render_dms(deg: f64) -> str {
+    let neg = deg < 0.0
+    let total = std.f64.floor(std.f64.abs(deg) * 3600.0 + 0.5).to_i64()
+    let d = total / 3600i64
+    let m = (total % 3600i64) / 60i64
+    let s = total % 60i64
+    let b = std.bytes.Bytes.new()
+    if neg { b.push_str("−") }
+    b.push_i64(d)
+    b.push_str("°")
+    b.push_i64(m)
+    b.push_str("′")
+    b.push_i64(s)
+    b.push_str("″")
+    b.to_str() ?? "0°0′0″"
+}
+
+/// Angle conversion with DMS-literal input and the DMS target unit.
+/// `evaluated` is the decimal value of a non-DMS expression (NaN on error).
+pub fn convert_angle(
+    from: str, to: str, source_text: str, evaluated: f64,
+    decimals: u32, trailing: bool, group: bool,
+) -> str {
+    let dms = angle_has_dms(source_text)
+    let deg = if dms {
+        match angle_parse_degrees(source_text) {
+            .Some(d) => d
+            .None => return "Error"
+        }
+    } else {
+        evaluated
+    }
+    if !std.f64.is_finite(deg) { return "Error" }
+    let deg_factor = unit_factor(0u32, DEG_UNIT)
+    let to_factor = unit_factor(0u32, to)
+    if to_factor == 0.0 { return "Error" }
+    let out = if dms {
+        // A DMS literal is an absolute degree value, independent of `from`.
+        deg * deg_factor / to_factor
+    } else {
+        deg * unit_factor(0u32, from) / to_factor
+    }
+    if to == DMS_UNIT { return angle_render_dms(out) }
+    automatic(out, decimals, trailing, group)
+}
+
 test "convert_temperature_length_and_currency" {
     let empty: Vec<(str, f64)> = []
     assert convert(12u32, "Celsius", "Fahrenheit", 100.0, 9u32, false, false, empty) == "212"
@@ -166,4 +296,26 @@ test "convert_temperature_length_and_currency" {
     assert convert(7u32, "Kilometers", "Miles", 1.0, 9u32, false, false, empty) == "0.621371192"
     let eur_usd = convert(2u32, "Euro", "US Dollar", 100.0, 9u32, false, false, empty)
     assert eur_usd.starts_with("108.")
+}
+
+test "angle_dms_parse_render_and_convert" {
+    assert angle_has_dms("12°30′15″")
+    assert !angle_has_dms("12.5")
+    assert angle_parse_degrees("12.5°") == .Some(12.5)
+    assert angle_parse_degrees("0°12.5") == .Some(12.5 / 60.0)
+    assert angle_parse_degrees("0°′12.5″") == .Some(12.5 / 3600.0)
+    assert angle_parse_degrees("12°30′15″") == .Some(12.504166666666666)
+    assert angle_parse_degrees("-1°30′0″") == .Some(-1.5)
+    assert angle_parse_degrees("0°′″12.5") is .None
+    assert angle_render_dms(12.5) == "12°30′0″"
+    assert angle_render_dms(-1.5) == "−1°30′0″"
+    // DMS literal converts to radians and to the DMS target.
+    let rad = convert_angle("Degrees (Decimal)", "Radians", "180°", 0.0, 9u32, false, false)
+    assert rad.starts_with("3.14159265")
+    let dms = convert_angle("Radians", DMS_UNIT, "12.5°", 0.0, 9u32, false, false)
+    assert dms == "12°30′0″"
+    // Non-DMS decimal input still follows the from/to factors.
+    let dec = convert_angle("Degrees (Decimal)", "Radians", "90", 90.0, 9u32, false, false)
+    assert dec.starts_with("1.57079632")
+    assert convert_angle("Degrees (Decimal)", "Radians", "bad", std.f64.NAN, 9u32, false, false) == "Error"
 }

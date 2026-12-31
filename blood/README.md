@@ -93,35 +93,32 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
   in every calc mode. Programming base/word buttons reflect live state;
   Ctrl+B/O/D/H switch bases.
 - Conversion mode lands on the reference fresh default Angle with Degrees
-  (Decimal) → Radians, with a live editable source value entry and the
-  conversion keypad; conversion source typing updates the target live.
-- **Help (F1)** is a standalone native 700×560 `AdwWindow` ("Radix Help") with
-  an `AdwHeaderBar`, search entry and the reference's two grouped sections
-  (User Interface / Equations); search filters topic rows and hides empty
-  section headers. The in-window Blood view remains as the headless/`--screenshot`
-  fallback.
-- **Financial formula dialogs** (Ctrm, Ddb, Fv, Gpm, Pmt, Pv, Rate, Sln, Syd,
-  Term) are native 340px `AdwDialog` sheets: wrapped description, labeled
-  entries (first field pre-focused with its "0" selected), inline red
-  validation error, Cancel/Calculate. Calculate runs the ported formula,
-  fills the entry with the formatted result and closes without adding a
-  history row; errors keep the sheet open. **Insert Character Code** is a
-  native 300px sheet (Character entry + Unicode Code Point dropdown +
-  Cancel/Insert); Insert writes the code point in the current base at the
-  caret. Both keep the in-window Blood forms as the headless fallback.
-- The mode menu matches the reference order (Basic, Advanced, Financial,
-  Programming, Keyboard, Conversion) with radio state and right-aligned
-  `Ctrl+Alt+*` accelerator labels; the main menu shows its accelerators and
-  F1/Ctrl+,/Ctrl+?/Ctrl+Alt+* keys are wired.
-- Fallback in-window Help/formula/character-code/picker pages remain wired
-  for the headless test backend and `--screenshot` CLI captures.
+  (Decimal) → Radians, with the reference stacked layout: a flat category
+  dropdown, a large editable source value with its unit dropdown beneath it,
+  and a read-only live target value with its unit dropdown. Category and unit
+  dropdowns are anchored popovers; long unit lists (notably currencies) show an
+  auto-focused search field with case-insensitive filtering and a check mark on
+  the current unit. The Angle `°′″` slot inserts separators in order, DMS
+  literals parse to degrees, and a DMS target renders as `D°M′S″`.
+- History rows are a scrolling, bottom-anchored list; clicking a row restores
+  its equation, Alt+←/Alt+→ walk history with reference index semantics, and
+  Keyboard-mode Up on an empty entry recalls the last result. Undo/redo and
+  history recall restore the caret to the edit boundary.
+- **Help (F1)** is a standalone native 700×560 `AdwWindow` with an
+  `AdwHeaderBar`, live search and the reference's grouped sections; the
+  in-window Blood view remains as the headless/`--screenshot` fallback.
+- **Financial formula dialogs** and **Insert Character Code** are native
+  `AdwDialog` sheets with validation, payload round-trips and caret-aware
+  insertion; in-window forms remain as headless fallbacks.
+- The mode menu matches reference order with radio state and accelerator
+  labels; main-menu accelerators and F1/Ctrl+,/Ctrl+?/Ctrl+Alt+* are wired.
 - Color scheme follows `--dark`/`--light`, persisted `color_scheme`, or the
   system scheme; UI language follows `RADIX_LANG`/`LANGUAGE`/`LC_ALL`/
   `LC_MESSAGES`/`LANG`.
-- 17/17 Blood tests pass (`blood test --release`), including headless
-  `adw.app.TestBackend` UI tests, rates parsing/cache helpers, picker catalog
-  and currency autocompletion tests, factorization vectors, formula/char-code
-  wire-data and user-function definition/call vectors.
+- Blood tests pass (`blood test --release`), including headless UI tests,
+  rates/cache, picker catalog, currency completion, DMS parse/render,
+  history-cycle/caret, factorization, formula/char-code wire data and
+  user-function vectors.
 - CLI flags for smoke/debug: `--screenshot PATH`, `--mode basic|advanced|
   financial|programming|keyboard|conversion`, `--view prefs|favorites|about|
   shortcuts|help|formula|charcode|fx|vars`, `--formula ID`, `--entry TEXT`,
@@ -129,25 +126,28 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
 
 ## Remaining gaps
 
-- The Conversion pane still uses stacked AdwComboRow selectors instead of the
-  reference's flat category dropdown plus per-row unit popovers; only the
-  source row is editable (the target row is read-only), swap/role semantics
-  are simplified, and DMS `°′″` input/parsing/rendering and unit-search
-  popovers are not implemented.
-- History rows are display-only (not clickable to restore an equation), and
-  Alt+←/→ history cycling is not wired.
-- Narrow modes (Basic/Conversion) request a 370px outer window: GTK4/X11 CSD
-  reserves ~10px, leaving the 360px content width that libadwaita 1.10's
-  PreferencesDialog minimum sheet needs. Preferences no longer resizes the
-  backdrop while opening/closing; the window keeps a stable width. On a
-  compositor that maps the default size to the client area this is ~10px
-  wider than the reference's 360 code constant, an accepted environment
-  compensation.
+- Conversion role semantics stay intentionally simple: the top value is the
+  editable source and the bottom value is the read-only live target; the
+  reference's both-editable fields and source/target role swap on unit change
+  are only partially modeled. Unit-popover search placeholder text is
+  English-only.
+- History rows restore their equation on click and Alt+←/→ cycles them; the
+  list renders all rows in a scrolling surface. Per-row tooltips and live
+  re-render of a result shown in the entry after a format change are not
+  ported.
+- Narrow modes request a stable 370px outer window (about 360px content after
+  GTK4/X11 CSD), matching the reference's measured ~370px narrow window and
+  avoiding a Preferences resize jump.
+- The Help topic rows are search-only (the reference has no article pages
+  either); formula/charcode native dialogs have headless fallback pages.
 - GTK 4.24 under bare Xvfb emits `gdk_frame_timings_submitted()` warnings when
   GtkPopover surfaces animate; the smoke script runs live menus/pickers and
   completion shots without `G_DEBUG=fatal-warnings` and keeps static surfaces,
   native dialogs and evaluation fatal-warning clean.
-- Entry undo/redo tracks whole-entry snapshots rather than selection-aware
-  character edits, and bracket-close skip-over pairing is partial.
+- Entry undo/redo still tracks whole-entry snapshots (one per edit, so typing
+  and deletion are effectively character-step); caret position is restored to
+  the edit boundary after undo/redo/history recall via a deferred GTK
+  position set. It is not the reference's exact `EditOp` insert/delete log,
+  and bracket-close skip-over pairing is partial.
 - Math-fix / random-bit-flip logic outside these UI surfaces remains partial
   (the preference toggles are persisted and wired into the engine env).
