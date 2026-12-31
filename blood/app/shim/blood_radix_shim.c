@@ -365,6 +365,7 @@ static char g_rdx_cached_labels[4096] = "";
 static int32_t g_rdx_cached_history = -1;
 static void *g_rdx_cached_main_btn = NULL;
 static void *g_rdx_cached_mode_btn = NULL;
+static int32_t g_rdx_mode = 0;
 
 static const char *MODE_KEY_BY_INDEX(int32_t i) {
     static const char *keys[6] = { "basic", "advanced", "financial", "programming", "conversion", "keyboard" };
@@ -542,6 +543,7 @@ void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t
 void blood_radix_sync_dialog(int32_t kind, const char *data);
 static void rdx_apply_pickers(void *root, const char *fx_data, const char *vars_data);
 static void rdx_comp_attach(void);
+static void rdx_history_autoscroll(void *root);
 
 static char g_rdx_pending_labels[4096] = "";
 static int32_t g_rdx_pending_mode = 0;
@@ -610,6 +612,7 @@ static void rdx_schedule_dialog_retry(int32_t kind, const char *data) {
 // separated localized labels: menu items, section headers, and mode labels.
 void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t scheme, int32_t has_history, const char *fx_data, const char *vars_data) {
     if (!gtk_is_initialized()) return;
+    g_rdx_mode = mode;
     void *main_btn = NULL;
     void *mode_btn = NULL;
     void *win = rdx_find_root(&main_btn, &mode_btn);
@@ -623,6 +626,7 @@ void blood_radix_sync_ui(const char *text, int32_t mode, int32_t format, int32_t
     rdx_ensure_actions(app);
     rdx_apply_pickers(win, fx_data, vars_data);
     rdx_comp_attach();
+    rdx_history_autoscroll(win);
     rdx_set_action_state(g_rdx_mode_action, MODE_KEY_BY_INDEX(mode));
     rdx_set_action_state(g_rdx_fmt_action, FORMAT_KEY_BY_INDEX(format));
     rdx_set_action_state(g_rdx_theme_action, SCHEME_KEY_BY_INDEX(scheme));
@@ -2489,6 +2493,15 @@ static int on_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
         rdx_refocus_entry_later();
         return 1;
     }
+    // Up on an empty entry in Keyboard mode recalls the last result once
+    // (docs/08 §3); the declarative Alt+Left/Right accels handle cycling.
+    if (keyval == 0xff52u && mods == 0u && g_rdx_mode == 5) {
+        const char *cur0 = gtk_editable_get_text(g_rdx_comp_entry);
+        if (!cur0 || !*cur0) {
+            if (g_rdx_app) g_action_group_activate_action(g_rdx_app, "hist-recall", NULL);
+            return 1;
+        }
+    }
     unsigned int kv = keyval;
     if (kv >= 'A' && kv <= 'Z') kv += 32u;
     if (keyval == '*' || keyval == 0xffaau) {
@@ -2640,6 +2653,264 @@ void blood_radix_sync_completion(const char *data) {
     qsort(g_rdx_comp_currs, (size_t)g_rdx_comp_ncurrs, sizeof(RdxCurrEntry), rdx_comp_cmp);
     rdx_comp_attach();
     if (g_rdx_comp_entry) rdx_comp_update();
+}
+
+// ---------------------------------------------------------------------------
+// Conversion pane selectors: flat category/unit dropdowns with a search
+// field on long lists (docs/06 §4), selection routed back to Blood through
+// the "conv-pick" hidden action + payload pull. Also: entry caret restore
+// after undo/redo/history recall, and history auto-scroll to the newest row.
+// ---------------------------------------------------------------------------
+extern void *gtk_scrolled_window_get_vadjustment(void *sw);
+extern double gtk_adjustment_get_upper(void *adj);
+extern void gtk_adjustment_set_value(void *adj, double value);
+
+#define RDX_CONV_MAX_UNITS 256
+struct RdxConvCtx {
+    int32_t kind; // 0 category, 1 from unit (row 0), 2 to unit (row 1)
+    void *popover;
+    void *list;
+    void *search;
+};
+
+static char g_conv_cats[14][96];
+static int32_t g_conv_ncats = 0;
+static char g_conv_units[RDX_CONV_MAX_UNITS][128];
+static int32_t g_conv_nunits = 0;
+static int32_t g_conv_sel_cat = 0;
+static int32_t g_conv_sel_from = 0;
+static int32_t g_conv_sel_to = 0;
+static char g_conv_raw[20000] = "";
+static char g_conv_pending[320] = "";
+static int32_t g_conv_pending_set = 0;
+
+static void rdx_conv_fill(struct RdxConvCtx *ctx, const char *filter) {
+    if (!ctx || !ctx->list) return;
+    rdx_pick_clear_list(ctx->list);
+    int32_t n = ctx->kind == 0 ? g_conv_ncats : g_conv_nunits;
+    for (int32_t i = 0; i < n; i++) {
+        const char *name = ctx->kind == 0 ? g_conv_cats[i] : g_conv_units[i];
+        if (filter && *filter && !rdx_contains_ci(name, filter)) continue;
+        void *row = gtk_list_box_row_new();
+        void *box = gtk_box_new(0, 8);
+        gtk_widget_set_margin_start(box, 10);
+        gtk_widget_set_margin_end(box, 10);
+        gtk_widget_set_margin_top(box, 4);
+        gtk_widget_set_margin_bottom(box, 4);
+        void *lbl = gtk_label_new(name ? name : "");
+        gtk_label_set_xalign(lbl, 0.0f);
+        gtk_widget_set_hexpand(lbl, 1);
+        gtk_box_append(box, lbl);
+        int32_t selected = (ctx->kind == 0 && i == g_conv_sel_cat)
+            || (ctx->kind == 1 && i == g_conv_sel_from)
+            || (ctx->kind == 2 && i == g_conv_sel_to);
+        if (selected && !(filter && *filter)) {
+            void *check = gtk_image_new_from_icon_name("object-select-symbolic");
+            gtk_box_append(box, check);
+        }
+        gtk_list_box_row_set_child(row, box);
+        gtk_list_box_row_set_activatable(row, 1);
+        g_object_set_data(row, "rdx-real-idx", (void *)(uintptr_t)i);
+        gtk_list_box_append(ctx->list, row);
+    }
+}
+
+static void on_conv_search_changed(void *search, void *data) {
+    struct RdxConvCtx *ctx = (struct RdxConvCtx *)data;
+    const char *q = search ? gtk_editable_get_text(search) : "";
+    rdx_conv_fill(ctx, q ? q : "");
+}
+
+static void on_conv_row_activated(void *box, void *row, void *data) {
+    (void)box;
+    struct RdxConvCtx *ctx = (struct RdxConvCtx *)data;
+    if (!ctx || !row) return;
+    int32_t real = (int32_t)(uintptr_t)g_object_get_data(row, "rdx-real-idx");
+    if (real < 0) return;
+    if (ctx->kind == 0) {
+        snprintf(g_conv_pending, sizeof g_conv_pending, "C\t%d", real);
+    } else {
+        int32_t urow = ctx->kind == 1 ? 0 : 1;
+        snprintf(g_conv_pending, sizeof g_conv_pending, "U\t%d\t%d", urow, real);
+    }
+    g_conv_pending_set = 1;
+    if (ctx->popover) gtk_popover_popdown(ctx->popover);
+    if (g_rdx_app) g_action_group_activate_action(g_rdx_app, "conv-pick", NULL);
+}
+
+static void on_conv_map(void *popover, void *data) {
+    (void)popover;
+    struct RdxConvCtx *ctx = (struct RdxConvCtx *)data;
+    if (!ctx) return;
+    int32_t n = ctx->kind == 0 ? g_conv_ncats : g_conv_nunits;
+    int32_t long_list = ctx->kind != 0 && n > 10;
+    if (ctx->search) {
+        gtk_widget_set_visible(ctx->search, long_list);
+        gtk_editable_set_text(ctx->search, "");
+        if (long_list) gtk_widget_grab_focus(ctx->search);
+    }
+    rdx_conv_fill(ctx, "");
+}
+
+void blood_radix_sync_conv(const char *data) {
+    if (!data) data = "";
+    if (strcmp(g_conv_raw, data) == 0) return;
+    strncpy(g_conv_raw, data, sizeof g_conv_raw - 1u);
+    g_conv_raw[sizeof g_conv_raw - 1u] = '\0';
+    g_conv_ncats = 0;
+    g_conv_nunits = 0;
+    g_conv_sel_cat = 0;
+    g_conv_sel_from = 0;
+    g_conv_sel_to = 0;
+    size_t total = strlen(data);
+    size_t start = 0u;
+    while (start <= total) {
+        size_t end = start;
+        while (end < total && data[end] != '\n') end++;
+        if (end > start) {
+            const char *line = data + start;
+            size_t len = end - start;
+            char tag[4];
+            rdx_copy_field(line, len, 0, tag, sizeof tag);
+            if (strcmp(tag, "H") == 0) {
+                g_conv_sel_cat = rdx_to_int_field(line, len, 1);
+                g_conv_sel_from = rdx_to_int_field(line, len, 2);
+                g_conv_sel_to = rdx_to_int_field(line, len, 3);
+            } else if (strcmp(tag, "C") == 0 && g_conv_ncats < 14) {
+                rdx_copy_field(line, len, 1, g_conv_cats[g_conv_ncats], sizeof g_conv_cats[0]);
+                g_conv_ncats++;
+            } else if (strcmp(tag, "U") == 0 && g_conv_nunits < RDX_CONV_MAX_UNITS) {
+                rdx_copy_field(line, len, 1, g_conv_units[g_conv_nunits], sizeof g_conv_units[0]);
+                g_conv_nunits++;
+            }
+        }
+        if (end >= total) break;
+        start = end + 1u;
+    }
+}
+
+void blood_radix_open_conv(int32_t kind) {
+    if (!gtk_is_initialized()) return;
+    void *main_btn = NULL;
+    void *mode_btn = NULL;
+    void *root = rdx_find_root(&main_btn, &mode_btn);
+    if (!root) return;
+    const char *cls = kind == 0 ? "conv-cat" : (kind == 1 ? "conv-unit-0" : "conv-unit-1");
+    void *btn = rdx_find_class(root, cls);
+    if (!btn) return;
+    struct RdxConvCtx *ctx = (struct RdxConvCtx *)g_object_get_data(btn, "rdx-conv-ctx");
+    void *pop = g_object_get_data(btn, "rdx-conv-pop");
+    if (!ctx || !pop) {
+        ctx = (struct RdxConvCtx *)calloc(1u, sizeof *ctx);
+        if (!ctx) return;
+        ctx->kind = kind;
+        pop = gtk_popover_new();
+        gtk_widget_set_parent(pop, btn);
+        void *vbox = gtk_box_new(1, 6);
+        gtk_widget_set_margin_start(vbox, 8);
+        gtk_widget_set_margin_end(vbox, 8);
+        gtk_widget_set_margin_top(vbox, 8);
+        gtk_widget_set_margin_bottom(vbox, 8);
+        void *search = gtk_search_entry_new();
+        gtk_search_entry_set_placeholder_text(search, "Search...");
+        ctx->search = search;
+        void *list = gtk_list_box_new();
+        gtk_widget_add_css_class(list, "boxed-list");
+        gtk_list_box_set_activate_on_single_click(list, 1);
+        ctx->list = list;
+        void *sw = gtk_scrolled_window_new();
+        gtk_scrolled_window_set_policy(sw, 2, 1); // hscroll Never, vscroll Automatic
+        gtk_scrolled_window_set_child(sw, list);
+        gtk_widget_set_size_request(sw, 290, 280);
+        gtk_box_append(vbox, search);
+        gtk_box_append(vbox, sw);
+        gtk_popover_set_child(pop, vbox);
+        ctx->popover = pop;
+        g_signal_connect_data(search, "search-changed", (BloodGCallback)on_conv_search_changed, ctx, NULL, 0);
+        g_signal_connect_data(list, "row-activated", (BloodGCallback)on_conv_row_activated, ctx, NULL, 0);
+        g_signal_connect_data(pop, "map", (BloodGCallback)on_conv_map, ctx, NULL, 0);
+        g_object_set_data_full(pop, "rdx-conv-ctx", ctx, free);
+        g_object_set_data(btn, "rdx-conv-pop", pop);
+        g_object_set_data(btn, "rdx-conv-ctx", ctx);
+    }
+    rdx_conv_fill(ctx, "");
+    int32_t n = kind == 0 ? g_conv_ncats : g_conv_nunits;
+    if (ctx->search) gtk_widget_set_visible(ctx->search, kind != 0 && n > 10);
+    gtk_popover_popup(pop);
+}
+
+int64_t blood_radix_take_conv_pick(uint8_t *out, size_t cap) {
+    if (!g_conv_pending_set || !out) return -1;
+    size_t n = strlen(g_conv_pending);
+    if (n > cap) n = cap;
+    memcpy(out, g_conv_pending, n);
+    g_conv_pending_set = 0;
+    g_conv_pending[0] = '\0';
+    return (int64_t)n;
+}
+
+// ---- Caret restore after undo/redo/history recall ----
+static int64_t g_caret_pos = -1;
+
+static int rdx_apply_caret_cb(void *data) {
+    (void)data;
+    if (g_caret_pos < 0) return 0;
+    void *main_btn = NULL;
+    void *mode_btn = NULL;
+    void *root = rdx_find_root(&main_btn, &mode_btn);
+    void *entry = root ? rdx_find_class(root, "entry-text") : NULL;
+    if (entry) {
+        int p = (int)g_caret_pos;
+        gtk_editable_set_position(entry, p);
+        gtk_editable_select_region(entry, p, p);
+    }
+    g_caret_pos = -1;
+    return 0;
+}
+
+void blood_radix_request_caret(int64_t pos, uint64_t nonce) {
+    (void)nonce;
+    g_caret_pos = pos;
+    g_timeout_add(30u, rdx_apply_caret_cb, NULL);
+}
+
+// ---- History auto-scroll to the newest row after a deferred reconcile ----
+static int32_t g_rdx_hist_rows = -1;
+static int32_t g_rdx_hist_pending = 0;
+
+static int rdx_hist_scroll_cb(void *data) {
+    (void)data;
+    g_rdx_hist_pending = 0;
+    void *main_btn = NULL;
+    void *mode_btn = NULL;
+    void *root = rdx_find_root(&main_btn, &mode_btn);
+    if (!root) return 0;
+    void *list = rdx_find_class(root, "history-list");
+    if (!list) {
+        g_rdx_hist_rows = -1;
+        return 0;
+    }
+    int32_t n = 0;
+    void *child = gtk_widget_get_first_child(list);
+    while (child) {
+        n++;
+        child = gtk_widget_get_next_sibling(child);
+    }
+    int32_t first = g_rdx_hist_rows < 0;
+    if (!first && n > g_rdx_hist_rows) {
+        void *sw = rdx_find_class(root, "history-scroll");
+        void *adj = sw ? gtk_scrolled_window_get_vadjustment(sw) : NULL;
+        if (adj) gtk_adjustment_set_value(adj, gtk_adjustment_get_upper(adj));
+    }
+    g_rdx_hist_rows = n;
+    return 0;
+}
+
+static void rdx_history_autoscroll(void *root) {
+    (void)root;
+    if (g_rdx_hist_pending) return;
+    g_rdx_hist_pending = 1;
+    g_timeout_add(60u, rdx_hist_scroll_cb, NULL);
 }
 
 // ---------------------------------------------------------------------------

@@ -70,19 +70,41 @@ const RADIX_CSS: str = "
     font-weight: 700;
     padding: 0 12px 6px 12px;
 }
-.history-row {
+.history-scroll {
+    background: transparent;
+}
+.history-list {
+    background: transparent;
+}
+.history-list row {
+    background: transparent;
     border-top: 1px solid alpha(@window_fg_color, 0.12);
-    padding: 5px 12px;
+    padding: 0;
+    min-height: 0;
+}
+.history-list row:hover {
+    background: alpha(currentColor, 0.05);
+}
+.history-list row:selected {
+    background: alpha(currentColor, 0.08);
+}
+.history-list row:focus,
+.history-list row:focus-visible {
+    outline: none;
+    box-shadow: none;
+}
+.history-row {
+    padding: 7px 20px;
 }
 .history-echo {
-    font-size: 17px;
+    font-size: 19px;
 }
 .history-eq {
     font-size: 14px;
     color: alpha(@window_fg_color, 0.55);
 }
 .history-result {
-    font-size: 17px;
+    font-size: 19px;
     font-weight: 700;
 }
 .status-line {
@@ -130,10 +152,13 @@ const RADIX_CSS: str = "
 .radix-btn.formula {
     font-size: 14px;
 }
+.conv-pane {
+    background: alpha(@window_fg_color, 0.045);
+}
 .conv-value {
-    font-size: 30px;
+    font-size: 26px;
     font-weight: 700;
-    padding: 4px 12px;
+    padding: 0;
 }
 entry.conv-value {
     background: transparent;
@@ -142,6 +167,27 @@ entry.conv-value {
     outline: none;
     padding: 0;
     min-height: 0;
+}
+.conv-target {
+    color: inherit;
+}
+button.conv-select {
+    background: none;
+    border: none;
+    box-shadow: none;
+    outline: none;
+    padding: 2px 4px;
+    min-height: 0;
+    font-size: 15px;
+    font-weight: 700;
+    border-radius: 6px;
+}
+button.conv-select:hover {
+    background: alpha(currentColor, 0.07);
+}
+button.conv-select label {
+    font-size: 15px;
+    font-weight: 700;
 }
 .conv-pane-title {
     font-weight: 700;
@@ -184,6 +230,10 @@ pub extern service RadixSys {
     fn take_pick_payload(out: [u8]) -> i64 = "blood_radix_take_pick_payload"
     fn take_fav_toggle(out: [u8]) -> i64 = "blood_radix_take_fav_toggle"
     fn take_formula_payload(out: [u8]) -> i64 = "blood_radix_take_formula_payload"
+    fn sync_conv(data: std.ffi.CStr) = "blood_radix_sync_conv"
+    fn open_conv(kind: i32) = "blood_radix_open_conv"
+    fn take_conv_pick(out: [u8]) -> i64 = "blood_radix_take_conv_pick"
+    fn request_caret(pos: i64, nonce: u64) = "blood_radix_request_caret"
 }
 
 pub struct State {
@@ -236,6 +286,13 @@ pub struct State {
     pub redo_stack: Vec<str> = []
     pub native: bool = false
     pub after_result: bool = false
+    /// Selected history position for Alt+Left/Right cycling (-1 = none).
+    pub history_idx: i64 = -1i64
+    /// Controlled GtkListBox selection (-1 clears the highlight).
+    pub history_sel: i32 = -1i32
+    /// Pending GtkEntry caret restore, consumed by the C shim (nonce dedupes).
+    pub caret_pos: i64 = -1i64
+    pub caret_nonce: u64 = 0u64
 }
 
 @derive(Eq, Show)
@@ -275,6 +332,12 @@ pub enum Msg {
     SetConvFrom { index: u32 }
     SetConvTo { index: u32 }
     ClearHistory
+    HistoryRow { index: i32 }
+    HistoryCycle { forward: bool }
+    HistoryRecall
+    HistorySelReset
+    ConvOpen { kind: i32 }
+    ConvPick
     DialogInput { index: u32, text: str }
     DialogCharInput { text: str }
     DialogCancel
@@ -700,6 +763,59 @@ priv fn completion_data(s: State) -> str {
     b.to_str() ?? ""
 }
 
+/// Descriptor for the shim's flat category/unit popovers: one header line
+/// (category + selected unit indices), 14 localized category rows, then the
+/// current category's unit names in order.
+priv fn conv_sync_data(s: State) -> str {
+    let units = category_units(s.conv_cat)
+    let fi = unit_index(units.view_of(), s.conv_from.clone())
+    let ti = unit_index(units.view_of(), s.conv_to.clone())
+    let b = std.bytes.Bytes.new()
+    b.push_str("H\t${s.conv_cat}\t${fi}\t${ti}\n")
+    let ci: u64 = 0u64
+    while ci < 14u64 {
+        b.push_str("C\t${category_name(s.lang, ci.to_u32())}\n")
+        ci += 1u64
+    }
+    let ui: u64 = 0u64
+    while ui < units.len() {
+        b.push_str("U\t${units[ui]}\n")
+        ui += 1u64
+    }
+    b.to_str() ?? ""
+}
+
+/// Pull the shim's conversion popover selection payload ("C\t<i>" or
+/// "U\t<row>\t<i>") and apply it to the conversion state.
+priv fn apply_conv_pick(mut s: State)
+    needs { RadixSys, Num, std.sys.Fs, std.sys.Env } {
+    let buf: [u8] = [0u8; 256u64]
+    let n = RadixSys.take_conv_pick(buf)
+    let payload = take_fixed_payload(buf, n)
+    if payload.is_empty() { return }
+    let parts = payload.split("\t")
+    if parts.len() < 2u64 { return }
+    let kind = parts[0u64].clone()
+    let idx = ui_parse_index(parts[1u64].clone(), 9999u64)
+    if kind == "C" {
+        let ci = if idx > 13u64 { 0u32 } else { idx.to_u32() }
+        set_conv_category(mut s, ci)
+        refresh_pad(mut s)
+        update_conversion(mut s)
+        persist_state(s)
+    } else if kind == "U" && parts.len() >= 3u64 {
+        let row = ui_parse_index(parts[1u64].clone(), 99u64)
+        let ui = ui_parse_index(parts[2u64].clone(), 9999u64)
+        let units = category_units(s.conv_cat)
+        if ui < units.len() {
+            let name = units[ui].clone()
+            if row == 0u64 { s.conv_from = name } else { s.conv_to = name }
+            update_conversion(mut s)
+            persist_state(s)
+        }
+    }
+}
+
 priv fn ui_parse_index(s: str, fallback: u64) -> u64 {
     try { std.num.parse_u64(s)? } catch { std.Malformed { .. } | std.Overflow { .. } => fallback }
 }
@@ -812,6 +928,9 @@ priv fn sync_native(s: State) needs { RadixSys, Num } {
         let comp = completion_data(s)
         let ccomp = ui_cstr(comp)
         RadixSys.sync_completion(ccomp)
+        let convd = conv_sync_data(s)
+        let cconvd = ui_cstr(convd)
+        RadixSys.sync_conv(cconvd)
         if s.dialog_kind == 3u32 {
             let cd = ui_cstr(APP_VERSION.clone())
             RadixSys.sync_dialog(3i32, cd)
@@ -856,30 +975,111 @@ priv fn push_undo(mut s: State) {
     s.redo_stack.clear()
 }
 
-priv fn undo_entry(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
-    if s.undo_stack.is_empty() { return }
+/// Character vector for caret-offset math (GtkEntry positions are chars).
+priv fn char_vec(text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in text.chars() { out.push(c.to_u64().to_u32()) }
+    out
+}
+
+/// Caret offset to restore after replacing `current` with `restored`.
+/// Mirrors the reference's op-boundary placement: after undoing an insertion
+/// the caret sits at the deletion point; when a longer chunk is restored
+/// (undo of a deletion / redo of an insertion) it sits after that chunk.
+priv fn caret_for_restore(current: str, restored: str) -> u64 {
+    let a = char_vec(current)
+    let b = char_vec(restored)
+    let pre_max = if a.len() < b.len() { a.len() } else { b.len() }
+    let pre: u64 = 0u64
+    while pre < pre_max && a[pre] == b[pre] { pre += 1u64 }
+    let suf: u64 = 0u64
+    while suf < a.len() - pre && suf < b.len() - pre
+        && a[a.len() - 1u64 - suf] == b[b.len() - 1u64 - suf] {
+        suf += 1u64
+    }
+    if b.len() > a.len() { return b.len() - suf }
+    pre
+}
+
+/// Index transition for Alt+Left/Right, porting cycle_history in src/win.rs.
+/// `cur` is -1 when no history position is selected. Returns -1 past an end.
+pub fn cycle_history_index(cur: i64, forward: bool, len: u64) -> i64 {
+    if len == 0u64 { return -1i64 }
+    if cur < 0i64 {
+        if forward { return 0i64 }
+        return (len - 1u64).to_i64()
+    }
+    let i = cur.to_u64()
+    if forward {
+        if i + 1u64 < len { return (i + 1u64).to_i64() }
+        return -1i64
+    }
+    if i == 0u64 { return -1i64 }
+    (i - 1u64).to_i64()
+}
+
+/// Put a history echo into the entry and reset edit stacks (show_input).
+priv fn load_history_position(mut s: State, pos: i64) -> i64 {
+    if pos < 0i64 {
+        s.entry = ""
+        s.history_idx = -1i64
+        s.history_sel = -1i32
+    } else {
+        let idx = pos.to_u64()
+        if idx >= s.history.len() { return -1i64 }
+        s.entry = s.history[idx].0.clone()
+        s.history_idx = pos
+        s.history_sel = pos.to_i32()
+    }
+    s.result = ""
+    s.status = ""
+    s.after_result = false
+    s.undo_stack.clear()
+    s.redo_stack.clear()
+    char_vec(s.entry.clone()).len().to_i64()
+}
+
+/// Keyboard-mode Up on an empty entry: one-step recall of the last result.
+/// Returns the caret position to request, or -1 when nothing happened.
+priv fn history_recall(mut s: State) -> i64 {
+    if s.mode != 5u32 || !s.entry.is_empty() || s.history.is_empty() { return -1i64 }
+    let last = s.history[s.history.len() - 1u64].1.clone()
+    s.entry = last
+    s.result = ""
+    s.after_result = false
+    s.undo_stack.clear()
+    s.redo_stack.clear()
+    char_vec(s.entry.clone()).len().to_i64()
+}
+
+priv fn undo_entry(mut s: State) -> i64 needs { std.sys.Fs, std.sys.Env, Num } {
+    if s.undo_stack.is_empty() { return -1i64 }
     let n = s.undo_stack.len() - 1u64
     let prev = s.undo_stack[n].clone()
     let _ = try { s.undo_stack.pop()? } catch { std.NotFound { .. } => "" }
-    s.redo_stack.push(s.entry.clone())
-    s.entry = prev
+    let current = s.entry.clone()
+    s.redo_stack.push(current.clone())
+    s.entry = prev.clone()
     s.result = ""
     s.after_result = false
     if s.mode == 4u32 { update_conversion(mut s) }
     persist_state(s)
+    caret_for_restore(current, prev).to_i64()
 }
 
-priv fn redo_entry(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
-    if s.redo_stack.is_empty() { return }
+priv fn redo_entry(mut s: State) -> i64 needs { std.sys.Fs, std.sys.Env, Num } {
+    if s.redo_stack.is_empty() { return -1i64 }
     let n = s.redo_stack.len() - 1u64
     let next = s.redo_stack[n].clone()
     let _ = try { s.redo_stack.pop()? } catch { std.NotFound { .. } => "" }
-    s.undo_stack.push(s.entry.clone())
-    s.entry = next
+    let current = s.entry.clone()
+    s.undo_stack.push(current.clone())
+    s.entry = next.clone()
     s.result = ""
     s.after_result = false
     if s.mode == 4u32 { update_conversion(mut s) }
     persist_state(s)
+    caret_for_restore(current, next).to_i64()
 }
 
 priv fn detect_lang() -> u32 needs { std.sys.Env } {
@@ -1012,17 +1212,34 @@ priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
     s.result = ""
     s.entry = out.clone()
     s.after_result = true
-    let _ = try { s.history.insert(0u64, (expr.clone(), out))? } catch { std.NotFound { .. } => () }
+    // Chronological order (oldest first), matching the reference and the
+    // shared state.json history schema; the view anchors the newest row at
+    // the bottom and Alt+Left/Right index this same vector.
+    s.history.push((expr.clone(), out))
     while s.history.len() > 100u64 {
-        let _ = try { s.history.pop()? } catch { std.NotFound { .. } => ("", "") }
+        let _ = try { s.history.remove(0u64)? } catch { std.NotFound { .. } => ("", "") }
     }
+    s.history_idx = -1i64
+    s.history_sel = -1i32
     persist_state(s)
 }
 
 priv fn update_conversion(mut s: State) needs { Num } {
     let expr = s.entry.trim()
     if expr.is_empty() {
-        s.conv_result = ""
+        // An empty value field behaves like zero (reference opens at 0/0).
+        s.conv_result = convert(
+            s.conv_cat, s.conv_from.clone(), s.conv_to.clone(), 0.0,
+            s.decimals, s.trailing, s.group, s.rates.clone(),
+        )
+        return
+    }
+    // A ° ′ ″ literal is an absolute angle and converts without the engine.
+    if s.conv_cat == 0u32 && angle_has_dms(expr) {
+        s.conv_result = convert_angle(
+            s.conv_from.clone(), s.conv_to.clone(), expr, std.f64.NAN,
+            s.decimals, s.trailing, s.group,
+        )
         return
     }
     sync_env(mut s)
@@ -1034,16 +1251,57 @@ priv fn update_conversion(mut s: State) needs { Num } {
         s.conv_result = "Error"
         return
     }
+    let val = to_double(ev.val)
+    if s.conv_cat == 0u32 {
+        s.conv_result = convert_angle(
+            s.conv_from.clone(), s.conv_to.clone(), expr, val,
+            s.decimals, s.trailing, s.group,
+        )
+        return
+    }
     s.conv_result = convert(
         s.conv_cat,
         s.conv_from.clone(),
         s.conv_to.clone(),
-        to_double(ev.val),
+        val,
         s.decimals,
         s.trailing,
         s.group,
         s.rates.clone(),
     )
+}
+
+/// Remove the final Unicode scalar (not byte) from an entry string.
+priv fn pop_last_char(text: str) -> str {
+    let n = text.len()
+    if n == 0u64 { return "" }
+    let cut = n - 1u64
+    while cut > 0u64 && (text.byte(cut) & 0xC0u8) == 0x80u8 { cut -= 1u64 }
+    text[0u64..cut].clone()
+}
+
+/// Keypad digit/dot insertion into the conversion source. A digit replaces a
+/// lone "0" (docs/06 §7 / E091: typing 69 into "0" yields "69").
+priv fn conv_key(mut s: State, token: str) needs { Num } {
+    let is_digit = token.len() == 1u64 && token.byte(0u64) >= 48u8 && token.byte(0u64) <= 57u8
+    if s.entry == "0" && is_digit {
+        s.entry = token.clone()
+    } else {
+        s.entry.push(token)
+    }
+    update_conversion(mut s)
+}
+
+/// Append the next DMS separator (° then ′ then ″) to the active value.
+priv fn conv_insert_dms(mut s: State) needs { Num } {
+    let glyph = if !s.entry.contains("°") { "°" }
+        else if !s.entry.contains("′") { "′" }
+        else if !s.entry.contains("″") { "″" }
+        else { "" }
+    if !glyph.is_empty() {
+        s.entry.push(glyph)
+        update_conversion(mut s)
+    }
 }
 
 fn open_formula(mut s: State, id: str) {
@@ -1073,21 +1331,33 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
     if action == "equals" {
         compute(mut s)
     } else if action == "clear" || action == "conv_clear" {
-        if !s.entry.is_empty() || !s.result.is_empty() { push_undo(mut s) }
-        s.entry = ""
-        s.result = ""
-        s.status = ""
-        s.conv_result = ""
-        s.after_result = false
-        if s.mode == 4u32 { update_conversion(mut s) }
-    } else if action == "back" || action == "conv_bs" {
-        let n = s.entry.len()
-        if n > 0u64 {
-            push_undo(mut s)
-            s.entry = s.entry[0u64..n - 1u64].clone()
+        if s.mode == 4u32 {
+            // Conversion C: both values return to 0 (docs/06 §2).
+            s.entry = "0"
+            s.result = ""
+            s.status = ""
+            s.after_result = false
+            update_conversion(mut s)
+        } else {
+            if !s.entry.is_empty() || !s.result.is_empty() { push_undo(mut s) }
+            s.entry = ""
+            s.result = ""
+            s.status = ""
+            s.conv_result = ""
+            s.after_result = false
         }
-        s.after_result = false
-        if s.mode == 4u32 { update_conversion(mut s) }
+    } else if action == "back" || action == "conv_bs" {
+        if s.mode == 4u32 {
+            // Character-wise backspace (DMS glyphs are multi-byte).
+            if !s.entry.is_empty() { s.entry = pop_last_char(s.entry.clone()) }
+            update_conversion(mut s)
+        } else {
+            if !s.entry.is_empty() {
+                push_undo(mut s)
+                s.entry = pop_last_char(s.entry.clone())
+            }
+            s.after_result = false
+        }
     } else if action == "inverse" {
         s.inverse = !s.inverse
         refresh_pad(mut s)
@@ -1132,7 +1402,6 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
         persist_state(s)
     } else if action == "conv_slot" {
         if s.mode == 4u32 && s.conv_cat == 12u32 {
-            push_undo(mut s)
             if s.entry.starts_with("−") {
                 s.entry = s.entry[3u64..s.entry.len()].clone()
             } else if s.entry.starts_with("-") {
@@ -1143,6 +1412,8 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
             update_conversion(mut s)
         } else if s.mode == 4u32 && s.conv_cat == 2u32 {
             s.rates_open = true
+        } else if s.mode == 4u32 && s.conv_cat == 0u32 {
+            conv_insert_dms(mut s)
         }
     } else if action == "charcode" {
         open_charcode(mut s)
@@ -1244,6 +1515,8 @@ priv fn hidden_actions(s: State) -> Vec<adw.app.MenuItem> {
     items.push(adw.app.MenuItem { label: "Favorite Toggle", action: "fav-toggle", accel: "" })
     items.push(adw.app.MenuItem { label: "Rates Refresh", action: "rates-refresh", accel: "" })
     items.push(adw.app.MenuItem { label: "Formula Submit", action: "formula-submit", accel: "" })
+    items.push(adw.app.MenuItem { label: "Conversion Picker Selection", action: "conv-pick", accel: "" })
+    items.push(adw.app.MenuItem { label: "History Last Result Recall", action: "hist-recall", accel: "" })
     let fns = function_catalog()
     let hi: u64 = 0u64
     while hi < fns.len() {
@@ -1398,38 +1671,45 @@ priv fn draw_pad(s: State, mut v: adw.app.View<Msg>) {
     v.hexpand(true)
 }
 
-priv fn draw_history(s: State, mut v: adw.app.View<Msg>) {
-    let total = s.history.len()
-    if total == 0u64 { return }
-    let limit = if total > 6u64 { 6u64 } else { total }
-    let k: u64 = 0u64
-    while k < limit {
-        let idx = limit - 1u64 - k
-        let h = s.history[idx].clone()
-        v.hbox("hist_${idx}", 8i32) { mut v =>
-            v.label("hist_echo_${idx}", h.0.clone())
-            v.css("history-echo")
-            v.hexpand(true)
-            v.xalign(0.0f32)
-            v.wrap(true)
-            v.label("hist_eq_${idx}", "=")
-            v.css("history-eq")
-            v.xalign(0.5f32)
-            v.label("hist_res_${idx}", h.1.clone())
-            v.css("history-result")
-            v.hexpand(true)
-            v.xalign(1.0f32)
+/// Scrollable, clickable history. Rows are stored chronologically and shown
+/// oldest-first; the listbox bottom-anchors short histories (valign End) and
+/// scrolls for long ones, exactly like the reference history_scroll/list.
+priv fn draw_history_surface(s: State, mut v: adw.app.View<Msg>) {
+    v.scroll("history_scroll") { mut v =>
+        v.listbox("history_list", .Single, s.history_sel, { i => .HistoryRow { index: i } }) { mut v =>
+            let total = s.history.len()
+            let k: u64 = 0u64
+            while k < total {
+                let h = s.history[k].clone()
+                v.hbox("hist_${k}", 8i32) { mut v =>
+                    v.label("hist_echo_${k}", h.0.clone())
+                    v.css("history-echo")
+                    v.hexpand(true)
+                    v.xalign(0.0f32)
+                    v.wrap(true)
+                    v.label("hist_eq_${k}", "=")
+                    v.css("history-eq")
+                    v.xalign(0.5f32)
+                    v.label("hist_res_${k}", h.1.clone())
+                    v.css("history-result")
+                    v.hexpand(true)
+                    v.xalign(1.0f32)
+                }
+                v.css("history-row")
+                v.tooltip("${h.0} = ${h.1}")
+                k += 1u64
+            }
         }
-        v.css("history-row")
-        k += 1u64
+        v.css("history-list")
+        v.align(.Fill, .End)
     }
+    v.css("history-scroll")
+    v.vexpand(true)
 }
 
 priv fn draw_calculator(s: State, mut v: adw.app.View<Msg>) {
     v.vbox("display_card", 0i32) { mut v =>
-        v.vbox("display_spacer", 0i32) { _ => {} }
-        v.vexpand(true)
-        draw_history(s, mut v)
+        draw_history_surface(s, mut v)
         if !s.result.is_empty() {
             v.label("result_lbl", s.result.clone())
             v.css("result-text")
@@ -1468,55 +1748,56 @@ priv fn draw_calculator(s: State, mut v: adw.app.View<Msg>) {
 }
 
 priv fn draw_conversion(s: State, mut v: adw.app.View<Msg>) {
-    let cats: Vec<str> = []
-    let ci: u64 = 0u64
-    while ci < 14u64 {
-        cats.push(category_name(s.lang, ci.to_u32()))
-        ci += 1u64
-    }
-    let units = category_units(s.conv_cat)
-    let from_sel = unit_index(units.view_of(), s.conv_from.clone())
-    let to_sel = unit_index(units.view_of(), s.conv_to.clone())
-    v.vbox("conv_view", 8i32) { mut v =>
-        v.prefs { mut v =>
-            v.section(tr(s.lang, "Conversion"), "") { mut v =>
-                v.combo_row("cat_combo", tr(s.lang, "Category"), "", cats.view_of(), s.conv_cat,
-                    { index => .SetConvCat { index } })
-                v.combo_row("from_combo", tr(s.lang, "From"), "", units.view_of(), from_sel,
-                    { index => .SetConvFrom { index } })
-                v.combo_row("to_combo", tr(s.lang, "To"), "", units.view_of(), to_sel,
-                    { index => .SetConvTo { index } })
-            }
-        }
-        v.hexpand(true)
-        v.vexpand(true)
-        v.hbox("conv_values", 12i32) { mut v =>
-            v.vbox("conv_input_box", 2i32) { mut v =>
+    // Reference layout (docs/06 §1): a full-bleed tinted pane with the flat
+    // category dropdown on top, then two stacked value/unit blocks, with the
+    // digit keypad on the plain window surface below. The top block is the
+    // editable source; the bottom block is the read-only live target.
+    let result_text = if s.conv_result.is_empty() { "0" } else { s.conv_result.clone() }
+    v.vbox("conv_view", 0i32) { mut v =>
+        v.vbox("conv_pane", 0i32) { mut v =>
+            v.button("conv_cat_btn", "${category_name(s.lang, s.conv_cat)}  ▾", .ConvOpen { kind: 0i32 })
+            v.css("conv-select")
+            v.css("conv-cat")
+            v.margins(8i32, 0i32, 20i32, 20i32)
+            v.align(.Start, .Center)
+
+            v.vbox("conv_top", 8i32) { mut v =>
                 v.entry("conv_input", "0", s.entry.clone(), { text => .EntryChanged { text: text.clone() } })
                 v.css("conv-value")
                 v.hexpand(true)
-                v.size_request(-1i32, 38i32)
-                v.label("conv_from_cap", s.conv_from.clone())
-                v.css("dim-label")
-                v.css("caption")
-                v.xalign(0.0f32)
+                v.size_request(-1i32, 40i32)
+                v.button("conv_from_btn", "${s.conv_from}  ▾", .ConvOpen { kind: 1i32 })
+                v.css("conv-select")
+                v.css("conv-unit")
+                v.css("conv-unit-0")
+                v.align(.Start, .Center)
             }
-            v.hexpand(true)
-            v.vbox("conv_result_box", 2i32) { mut v =>
-                v.label("conv_result", if s.conv_result.is_empty() { "0" } else { s.conv_result.clone() })
+            v.margins(36i32, 0i32, 20i32, 20i32)
+
+            v.vbox("conv_bottom", 8i32) { mut v =>
+                v.label("conv_result", result_text)
                 v.css("conv-value")
-                v.xalign(1.0f32)
+                v.css("conv-target")
+                v.xalign(0.0f32)
                 v.wrap(true)
-                v.label("conv_to_cap", s.conv_to.clone())
-                v.css("dim-label")
-                v.css("caption")
-                v.xalign(1.0f32)
+                v.selectable(true)
+                v.hexpand(true)
+                v.button("conv_to_btn", "${s.conv_to}  ▾", .ConvOpen { kind: 2i32 })
+                v.css("conv-select")
+                v.css("conv-unit")
+                v.css("conv-unit-1")
+                v.align(.Start, .Center)
             }
-            v.hexpand(true)
+            v.margins(42i32, 0i32, 20i32, 20i32)
+
+            v.vbox("conv_fill", 0i32) { _ => {} }
+            v.vexpand(true)
         }
+        v.css("conv-pane")
+        v.vexpand(true)
         draw_pad(s, mut v)
+        v.margins(12i32, 12i32, 12i32, 12i32)
     }
-    v.margins(12i32, 12i32, 12i32, 12i32)
     v.vexpand(true)
 }
 
@@ -2030,12 +2311,19 @@ pub fn draw(s: State, mut v: adw.app.View<Msg>) needs { RadixSys, Num } {
     v.shortcut("base-dec", "<Control>d", .Action { action: "base-dec" })
     v.shortcut("base-hex", "<Control>h", .Action { action: "base-hex" })
     v.shortcut("mode-keyboard-alt", "<Control><Alt>t", .SetMode { mode: 5u32 })
+    // Alt+Left/Right walk evaluated equations (docs/08 §1); the handler
+    // ignores them in Conversion mode, which has no history.
+    v.shortcut("hist-back", "<Alt>Left", .HistoryCycle { forward: false })
+    v.shortcut("hist-forward", "<Alt>Right", .HistoryCycle { forward: true })
     v.toolbar_view("calc_tv", title.clone(), "") { mut v =>
         v.header_start { mut v =>
-            v.icon_button("undo_btn", "edit-undo-symbolic", tr(s.lang, "Undo [Ctrl+Z]"), .Undo)
-            v.sensitive(!s.undo_stack.is_empty())
-            v.icon_button("redo_btn", "edit-redo-symbolic", tr(s.lang, "Redo [Ctrl+Shift+Z]"), .Redo)
-            v.sensitive(!s.redo_stack.is_empty())
+            // Conversion has no undo/redo in the reference header.
+            if s.mode != 4u32 {
+                v.icon_button("undo_btn", "edit-undo-symbolic", tr(s.lang, "Undo [Ctrl+Z]"), .Undo)
+                v.sensitive(!s.undo_stack.is_empty())
+                v.icon_button("redo_btn", "edit-redo-symbolic", tr(s.lang, "Redo [Ctrl+Shift+Z]"), .Redo)
+                v.sensitive(!s.redo_stack.is_empty())
+            }
         }
         v.header_end { mut v =>
             let mode_items: Vec<adw.app.MenuItem> = []
@@ -2074,36 +2362,98 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
     needs { std.sys.Fs, std.sys.Env, Num, RadixSys, Net } {
     match move msg {
         .Key { token } => {
-            push_undo(mut s)
-            let fresh = s.after_result && is_fresh_token(token.clone())
-            if fresh { s.entry = "" }
-            s.after_result = false
-            if token == "( )" { s.entry.push("(") }
-            else if token == "[ ]" { s.entry.push("[") }
-            else if token == "| |" { s.entry.push("abs(") }
-            else { s.entry.push(token) }
-            if s.mode == 4u32 { update_conversion(mut s) }
+            if s.mode == 4u32 {
+                // Conversion keypad has only digits/dot and its own zero rule.
+                conv_key(mut s, token.clone())
+            } else {
+                push_undo(mut s)
+                let fresh = s.after_result && is_fresh_token(token.clone())
+                if fresh { s.entry = "" }
+                s.after_result = false
+                if token == "( )" { s.entry.push("(") }
+                else if token == "[ ]" { s.entry.push("[") }
+                else if token == "| |" { s.entry.push("abs(") }
+                else { s.entry.push(token) }
+            }
         }
-        .Undo => undo_entry(mut s),
-        .Redo => redo_entry(mut s),
+        .Undo => {
+            if s.mode != 4u32 {
+                let pos = undo_entry(mut s)
+                if pos >= 0i64 {
+                    s.caret_nonce += 1u64
+                    RadixSys.request_caret(pos, s.caret_nonce)
+                }
+            }
+        }
+        .Redo => {
+            if s.mode != 4u32 {
+                let pos = redo_entry(mut s)
+                if pos >= 0i64 {
+                    s.caret_nonce += 1u64
+                    RadixSys.request_caret(pos, s.caret_nonce)
+                }
+            }
+        }
+        .HistoryRow { index } => {
+            let pos = load_history_position(mut s, index.to_i64())
+            if pos >= 0i64 {
+                s.caret_nonce += 1u64
+                RadixSys.request_caret(pos, s.caret_nonce)
+                cmds.after(140u32, .HistorySelReset)
+            }
+        }
+        .HistoryCycle { forward } => {
+            // Conversion mode has no history (reference hides it there).
+            if s.mode != 4u32 {
+                let next = cycle_history_index(s.history_idx, forward, s.history.len())
+                let pos = load_history_position(mut s, next)
+                if pos >= 0i64 {
+                    s.caret_nonce += 1u64
+                    RadixSys.request_caret(pos, s.caret_nonce)
+                }
+                cmds.after(140u32, .HistorySelReset)
+            }
+        }
+        .HistoryRecall => {
+            let pos = history_recall(mut s)
+            if pos >= 0i64 {
+                s.caret_nonce += 1u64
+                RadixSys.request_caret(pos, s.caret_nonce)
+            }
+        }
+        .HistorySelReset => {
+            s.history_sel = -1i32
+        }
+        .ConvOpen { kind } => RadixSys.open_conv(kind),
+        .ConvPick => apply_conv_pick(mut s),
         .OpenMenu => RadixSys.popup_main_menu(),
         .EntryChanged { text } => {
             if text != s.entry {
-                push_undo(mut s)
-                if s.after_result {
-                    let old = s.entry.clone()
-                    if text.len() == old.len() + 1u64 && text.starts_with(old.clone()) {
-                        let last = text[old.len()..text.len()].clone()
-                        if is_fresh_token(last.clone()) { s.entry = last } else { s.entry = text.clone() }
+                if s.mode == 4u32 {
+                    // Conversion value field: a digit typed after a lone "0"
+                    // replaces it (docs/06 §7); no calc undo stack in this mode.
+                    let strip_zero = s.entry.trim() == "0" && text.len() >= 2u64
+                        && text.byte(0u64) == 48u8
+                        && text.byte(1u64) >= 48u8 && text.byte(1u64) <= 57u8
+                    s.entry = if strip_zero { text[1u64..text.len()].clone() } else { text.clone() }
+                    s.result = ""
+                    update_conversion(mut s)
+                } else {
+                    push_undo(mut s)
+                    if s.after_result {
+                        let old = s.entry.clone()
+                        if text.len() == old.len() + 1u64 && text.starts_with(old.clone()) {
+                            let last = text[old.len()..text.len()].clone()
+                            if is_fresh_token(last.clone()) { s.entry = last } else { s.entry = text.clone() }
+                        } else {
+                            s.entry = text.clone()
+                        }
+                        s.after_result = false
                     } else {
                         s.entry = text.clone()
                     }
-                    s.after_result = false
-                } else {
-                    s.entry = text.clone()
+                    s.result = ""
                 }
-                s.result = ""
-                if s.mode == 4u32 { update_conversion(mut s) }
             }
         }
         .Action { action } => apply_action(mut s, action, mut cmds),
@@ -2121,6 +2471,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                 RadixSys.spawn_new_window()
             } else if action == "clear-history" {
                 s.history.clear()
+                s.history_idx = -1i64
+                s.history_sel = -1i32
                 persist_state(s)
             } else {
                 let fi = format_index_of_action(action.clone())
@@ -2206,6 +2558,14 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                 } else if action == "rates-refresh" {
                     if start_fetch() { s.fetch_pending = true }
                     s.rates_open = false
+                } else if action == "hist-recall" {
+                    let pos = history_recall(mut s)
+                    if pos >= 0i64 {
+                        s.caret_nonce += 1u64
+                        RadixSys.request_caret(pos, s.caret_nonce)
+                    }
+                } else if action == "conv-pick" {
+                    apply_conv_pick(mut s)
                 } else if action == "pref-dec-inc" {
                     if s.decimals < 15u32 { s.decimals += 1u32 }
                     persist_state(s)
@@ -2441,6 +2801,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
         }
         .ClearHistory => {
             s.history.clear()
+            s.history_idx = -1i64
+            s.history_sel = -1i32
             persist_state(s)
         }
         .DialogInput { index, text } => {
@@ -2746,10 +3108,21 @@ test "ui_views_headless" {
         let _ = app.render(draw)?
         assert adw.app.TestControl.find_key("conv_input") is .Some(v) && v.text == "5"
         assert adw.app.TestControl.find_key("conv_result") is .Some(v) && v.text == "3.106855961"
-        assert adw.app.TestControl.find_key("cat_combo") is .Some(_)
-        assert adw.app.TestControl.find_key("from_combo") is .Some(_)
-        assert adw.app.TestControl.find_key("to_combo") is .Some(_)
+        assert adw.app.TestControl.find_key("conv_cat_btn") is .Some(_)
+        assert adw.app.TestControl.find_key("conv_from_btn") is .Some(_)
+        assert adw.app.TestControl.find_key("conv_to_btn") is .Some(_)
+        assert adw.app.TestControl.find_key("conv_pane") is .Some(_)
         assert adw.app.TestControl.find_key("kp_0_0") is .Some(_)
+
+        // Clickable history list + Alt cycling surface are present in Basic.
+        app.state.mode = 0u32
+        app.state.history = [("1+1", "2"), ("2+2", "4")]
+        refresh_pad(mut app.state)
+        let _ = app.render(draw)?
+        assert adw.app.TestControl.find_key("history_list") is .Some(_)
+        assert adw.app.TestControl.find_key("history_scroll") is .Some(_)
+        assert adw.app.TestControl.find_key("hist_0") is .Some(_)
+        assert adw.app.TestControl.find_key("hist_1") is .Some(_)
 
         // Keyboard mode: wide title, empty keypad, entry still shown.
         app.state.mode = 5u32
@@ -2822,4 +3195,36 @@ test "ui_views_headless" {
         assert adw.app.TestControl.find_key("vars_tv") is .Some(_)
         assert adw.app.TestControl.find_key("var_0") is .Some(_)
     }
+}
+
+test "history_cycle_index_matches_reference" {
+    // Empty history is a no-op.
+    assert cycle_history_index(-1i64, true, 0u64) == -1i64
+    assert cycle_history_index(-1i64, false, 0u64) == -1i64
+    // No selection: Right starts at the oldest, Left at the newest.
+    assert cycle_history_index(-1i64, true, 3u64) == 0i64
+    assert cycle_history_index(-1i64, false, 3u64) == 2i64
+    // Walking toward newer / older.
+    assert cycle_history_index(0i64, true, 3u64) == 1i64
+    assert cycle_history_index(1i64, true, 3u64) == 2i64
+    assert cycle_history_index(2i64, true, 3u64) == -1i64
+    assert cycle_history_index(2i64, false, 3u64) == 1i64
+    assert cycle_history_index(1i64, false, 3u64) == 0i64
+    assert cycle_history_index(0i64, false, 3u64) == -1i64
+}
+
+test "caret_restore_and_char_backspace" {
+    // Undo a typed character: caret lands at the deletion point.
+    assert caret_for_restore("224", "22") == 2u64
+    // Undo a deletion: caret lands after the re-inserted chunk.
+    assert caret_for_restore("abef", "abcdef") == 4u64
+    // Redo re-insertion uses the same boundary rule.
+    assert caret_for_restore("abef", "abcdef") == 4u64
+    // Same-length replacement: start of the changed span.
+    assert caret_for_restore("axc", "abc") == 1u64
+    // Character-wise backspace is UTF-8 safe around DMS glyphs.
+    assert pop_last_char("123") == "12"
+    assert pop_last_char("12°") == "12"
+    assert pop_last_char("a″") == "a"
+    assert pop_last_char("") == ""
 }
