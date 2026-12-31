@@ -120,8 +120,12 @@ fn parse_base_int(s: str, radix: u64) -> u64 {
     if neg { 0u64 - v } else { v }
 }
 
-/// Look up a USD-based rate by currency name or code, with bundled fallback.
+/// Look up a USD-based rate by currency name or code. An empty `rates`
+/// table means live rates have not landed yet, so the bundled fallback
+/// snapshot applies; once live rates are present a missing code is an
+/// unknown rate (reference Rates::convert returns None -> Error).
 pub fn usd_rate(rates: Vec<(str, f64)>, name_or_code: str) -> f64 {
+    if rates.len() == 0u64 { return fallback_rate(name_or_code) }
     let code = currency_code_for_name(name_or_code)
     let want = if code.is_empty() { name_or_code } else { code }
     let i: u64 = 0u64
@@ -129,7 +133,7 @@ pub fn usd_rate(rates: Vec<(str, f64)>, name_or_code: str) -> f64 {
         if rates[i].0 == want && rates[i].1 > 0.0 { return rates[i].1 }
         i += 1u64
     }
-    fallback_rate(name_or_code)
+    0.0
 }
 
 pub fn currency_convert(rates: Vec<(str, f64)>, from: str, to: str, amount: f64) -> f64 {
@@ -667,4 +671,25 @@ test "conversion_insert_token_caret_and_selection" {
     assert caret_after_conv_rewrite("05", "5", 2u64) == 1u64
     assert caret_after_conv_rewrite("05", "5", 0u64) == 0u64
     assert caret_after_conv_rewrite("bad", "bad", 99u64) == 3u64
+}
+
+test "category_defaults_and_slots_match_reference" {
+    let a = category_defaults(0u32)
+    assert a.0 == "Degrees (Decimal)" && a.1 == "Radians"
+    let l = category_defaults(7u32)
+    assert l.0 == "Kilometers" && l.1 == "Miles"
+    let c = category_defaults(2u32)
+    assert c.0 == "Algerian Dinar" && c.1 == "Algerian Dinar"
+    let t = category_defaults(12u32)
+    assert t.0 == "Celsius" && t.1 == "Celsius"
+    let v = category_defaults(13u32)
+    assert v.0 == "Cubic Meters" && v.1 == "Cubic Meters"
+    assert category_slot(0u32) == "°′″"
+    assert category_slot(2u32) == "ⓘ"
+    assert category_slot(12u32) == "+/−"
+    assert category_slot(7u32) == ""
+    assert category_units(9u32).len() == 4u64
+    assert category_units(12u32).len() == 4u64
+    assert category_units(2u32).len() == 156u64
+    assert category_units(2u32)[0u64] == "Afghan Afghani"
 }

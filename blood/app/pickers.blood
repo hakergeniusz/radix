@@ -56,8 +56,8 @@ pub fn function_categories() -> Vec<FnCat> {
         fn_item("im", "im(", "im(x) — imaginary part")
     ] })
     out.push(FnCat { name: "Programming", functions: [
-        fn_item("twos", "twos(", "twos(x) — two's complement")
-        fn_item("bswap", "bswap(", "bswap(x) — byte swap")
+        fn_item("twos", "twos(", "twos(x) — two's complement (also prefix: twos 5)")
+        fn_item("bswap", "bswap(", "bswap(x) — byte swap (also prefix: bswap 255)")
         fn_item("mod", "mod(", "mod(x;y) — modulo (infix: x mod y)")
         fn_item("modexp", "modexp(", "modexp(x;y;p) — modular exponentiation")
     ] })
@@ -204,8 +204,6 @@ pub fn trailing_alpha_token(text: str) -> (u64, str) {
 /// `show` honors the persisted "All"/"Favorites" preference.
 pub fn matching_currencies(token: str, show: str, favorites: Vec<str>) -> Vec<(str, str, str)> {
     let p = lower_ascii(token)
-    let none: Vec<(str, str, str)> = []
-    if p.is_empty() { return none }
     let out: Vec<(str, str, str)> = []
     for c in currencies() {
         let code = c.0
@@ -242,6 +240,10 @@ pub fn completion_suggestions(
     text: str, show: str, display: str, favorites: Vec<str>
 ) -> Vec<(str, str)> {
     let pair = trailing_alpha_token(text)
+    if pair.1.is_empty() {
+        let none: Vec<(str, str)> = []
+        return none
+    }
     let matches = matching_currencies(pair.1, show, favorites)
     let out: Vec<(str, str)> = []
     let limit = if matches.len() < 8u64 { matches.len() } else { 8u64 }
@@ -282,6 +284,10 @@ test "catalogs_and_pickers" {
     let found = search_functions("sin")
     assert found.len() >= 3u64
     assert found[0u64].name == "sin"
+    // Reference catalog descriptions include the prefix-form note.
+    let pr = cats[2u64].functions
+    assert pr[0u64].desc == "twos(x) — two's complement (also prefix: twos 5)"
+    assert pr[1u64].desc == "bswap(x) — byte swap (also prefix: bswap 255)"
 }
 
 test "currency_autocompletion" {
@@ -292,6 +298,11 @@ test "currency_autocompletion" {
     assert empty.1 == ""
     let all = matching_currencies("us d", "all", [])
     assert all.len() > 0u64
+    // Empty prefix lists the whole catalog sorted by name (reference
+    // currency::matching), while completion_suggestions stays silent.
+    let empty_prefix = matching_currencies("", "all", [])
+    assert empty_prefix.len() == currencies().len()
+    assert completion_suggestions("12+", "all", "name", []).len() == 0u64
     let fav = matching_currencies("us", "favorites", ["USD"])
     assert fav.len() == 1u64 && fav[0u64].0 == "USD"
     assert completion_detail("Danish Krone", "kr", "name") == "Danish Krone - kr"

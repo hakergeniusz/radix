@@ -128,10 +128,15 @@ fn parse_str_array(c: std.json.Cursor) -> Vec<str> {
         let elem: Option<std.json.Cursor> = try { cur.next_elem()? } catch { std.json.Bad { .. } => .None }
         if elem.is_none() { break }
         let e = elem ?? cur
-        let v = try { e.as_str()? } catch { std.json.Bad { .. } => "" }
-        out.push(v)
+        let vopt: Option<str> = try { let s = e.as_str()?; .Some(s.clone()) } catch { std.json.Bad { .. } => .None }
+        if vopt is .Some(v) { out.push(v) }
     }
     out
+}
+
+fn row_str_at(row: std.json.Cursor, idx: u64) -> Option<str> needs { std.mem.Arena } {
+    let opt: Option<str> = try { let s = row.index(idx).as_str()?; .Some(s.clone()) } catch { std.json.Bad { .. } => .None }
+    opt
 }
 
 pub fn decode_state(text: str) -> SavedState {
@@ -147,12 +152,16 @@ pub fn decode_state(text: str) -> SavedState {
             let row_opt: Option<std.json.Cursor> = try { hc.next_elem()? } catch { std.json.Bad { .. } => .None }
             if row_opt.is_none() { break }
             let row = row_opt ?? hc
-            let echo = try { row.index(0u64).as_str()? } catch { std.json.Bad { .. } => "" }
-            let val = try { row.index(1u64).as_str()? } catch { std.json.Bad { .. } => "" }
-            st.history.push((echo, val))
+            let eo = row_str_at(row, 0u64)
+            let vo = row_str_at(row, 1u64)
+            if eo is .Some(echo) {
+                if vo is .Some(val) { st.history.push((echo, val)) }
+            }
         }
         let conv = try { root.field("conversion")? } catch { std.json.Bad { .. } => root }
-        st.conv_cat = cursor_u64(conv, "category", 0u64).to_u32()
+        // Reference restore falls back to Length (category 7) when the
+        // conversion category key is absent.
+        st.conv_cat = cursor_u64(conv, "category", 7u64).to_u32()
         let units = try { conv.field("units")? } catch { std.json.Bad { .. } => conv }
         st.conv_units = parse_str_array(units)
         let prefs = try { root.field("prefs")? } catch { std.json.Bad { .. } => root }
@@ -163,10 +172,14 @@ pub fn decode_state(text: str) -> SavedState {
         st.format = cursor_str(prefs, "format", "automatic")
         st.angle_unit = cursor_str(prefs, "angle_unit", "degrees")
         st.word_size = cursor_u64(prefs, "word_size", 64u64).to_u32()
+        if st.word_size != 8u32 && st.word_size != 16u32 && st.word_size != 32u32 {
+            st.word_size = 64u32
+        }
         st.base = cursor_str(prefs, "base", "dec")
         st.math_fixes = cursor_bool(prefs, "math_fixes", false)
         st.random_bit_flips = cursor_bool(prefs, "random_bit_flips", false)
         st.bit_flip_percent = cursor_u64(prefs, "bit_flip_percent", 12u64).to_u32()
+        if st.bit_flip_percent > 100u32 { st.bit_flip_percent = 100u32 }
         let cp = try { root.field("currency_prefs")? } catch { std.json.Bad { .. } => root }
         st.refresh_interval = cursor_str(cp, "interval", "Weekly")
         st.currency_display = cursor_str(cp, "display", "name")
@@ -221,4 +234,35 @@ test "persist_json_roundtrip" {
     assert back.decimals == 5u32
     assert back.favorites[0u64] == "USD"
     assert back.color_scheme == "dark"
+}
+
+test "persist_reference_schema_fallbacks_and_validation" {
+    // Missing blocks use reference restore defaults (conv category 7).
+    let empty = decode_state("{}")
+    assert empty.mode == "basic"
+    assert empty.conv_cat == 7u32
+    assert empty.decimals == 9u32
+    assert empty.word_size == 64u32
+    assert empty.bit_flip_percent == 12u32
+    assert empty.refresh_interval == "Weekly"
+    assert empty.currency_display == "name"
+    assert empty.currency_show == "all"
+
+    let text = "{\"mode\":\"scientific\",\"history\":[[\"ok\",\"E:4/1\"],[\"short\"],[\"badtype\",5],[\"x\",null]],\"conversion\":{\"category\":12,\"units\":[\"Celsius\",\"Fahrenheit\",\"Kelvin\"]},\"prefs\":{\"decimals\":99,\"word_size\":999,\"bit_flip_percent\":150,\"format\":\"engineering\",\"math_fixes\":true},\"currency_prefs\":{\"interval\":\"Monthly\",\"display\":\"code\",\"show\":\"favorites\",\"favorites\":[\"USD\",3,null,\"EUR\"]}}"
+    let st = decode_state(text)
+    assert st.mode == "scientific"
+    assert st.history.len() == 1u64
+    assert st.history[0u64].0 == "ok" && st.history[0u64].1 == "E:4/1"
+    assert st.conv_cat == 12u32
+    assert st.conv_units.len() == 3u64
+    assert st.decimals == 15u32
+    assert st.word_size == 64u32
+    assert st.bit_flip_percent == 100u32
+    assert st.format == "engineering"
+    assert st.math_fixes
+    assert st.refresh_interval == "Monthly"
+    assert st.currency_display == "code"
+    assert st.currency_show == "favorites"
+    assert st.favorites.len() == 2u64
+    assert st.favorites[0u64] == "USD" && st.favorites[1u64] == "EUR"
 }
