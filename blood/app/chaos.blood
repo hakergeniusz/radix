@@ -1,0 +1,124 @@
+/// Opt-in chaos: flip a random bit in the expression before it is parsed,
+/// porting crates/radix-engine/src/chaos.rs. Randomness comes from the
+/// numeric shim's /dev/urandom reader; nothing is random while the setting
+/// is off. A flip that would produce invalid UTF-8 is discarded and the
+/// original expression is evaluated.
+namespace radix
+
+/// Default flip frequency: closest whole percent to the legacy 32/256.
+pub const DEFAULT_BIT_FLIP_PERCENT: u32 = 12u32
+/// Upper bound of the user-facing percentage.
+pub const MAX_BIT_FLIP_PERCENT: u32 = 100u32
+
+/// Keep a user-supplied percentage inside the supported 0-100 range.
+pub fn clamp_percent(percent: u32) -> u32 {
+    if percent > MAX_BIT_FLIP_PERCENT { MAX_BIT_FLIP_PERCENT } else { percent }
+}
+
+/// Map a percentage to a threshold in the 0..=256 range of a random byte.
+pub fn flip_threshold(percent: u32) -> u64 {
+    let p = clamp_percent(percent).to_u64()
+    (p * 256u64 + 50u64) / 100u64
+}
+
+/// Whether a drawn `chance` byte triggers a flip at `percent` frequency.
+pub fn should_flip(chance: u8, percent: u32) -> bool {
+    chance.to_u64() < flip_threshold(percent)
+}
+
+/// Turn two random bytes into an in-range byte index and bit position.
+pub fn flip_positions(len: u64, byte_pick: u8, bit_pick: u8) -> Option<(u64, u64)> {
+    if len == 0u64 { return .None }
+    .Some((byte_pick.to_u64() % len, bit_pick.to_u64() % 8u64))
+}
+
+/// Flip bit `bit` of byte `idx`. None when the result is not valid UTF-8.
+pub fn flip_at(text: str, idx: u64, bit: u64) -> Option<str> {
+    if idx >= text.len() { return .None }
+    let mask: u8 = match bit % 8u64 {
+        0u64 => 1u8
+        1u64 => 2u8
+        2u64 => 4u8
+        3u64 => 8u8
+        4u64 => 16u8
+        5u64 => 32u8
+        6u64 => 64u8
+        _ => 128u8
+    }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < text.len() {
+        let b = if i == idx { text.byte(i) ^ mask } else { text.byte(i) }
+        out.push_byte(b)
+        i += 1u64
+    }
+    let flipped = try { out.to_str()? } catch { std.Malformed { .. } => return .None }
+    .Some(flipped)
+}
+
+/// The full flip decision with randomness injected (reference test path).
+pub fn maybe_flip_with(
+    expr: str, percent: u32, chance: u8, byte_pick: u8, bit_pick: u8,
+) -> Option<str> {
+    if !should_flip(chance, percent) { return .None }
+    match flip_positions(expr.len(), byte_pick, bit_pick) {
+        .Some(p) => flip_at(expr, p.0, p.1)
+        .None => .None
+    }
+}
+
+/// Return a bit-flipped copy of `expr` when the opt-in is on and the dice
+/// say so; otherwise None (evaluate the untouched expression). A frequency
+/// of 0 short-circuits before any /dev/urandom draw.
+pub fn maybe_flip(expr: str, enabled: bool, percent: u32) -> Option<str> needs { Num } {
+    if !enabled || percent == 0u32 { return .None }
+    let c = Num.urandom_byte()
+    if c < 0i64 { return .None }
+    let b = Num.urandom_byte()
+    if b < 0i64 { return .None }
+    let p = Num.urandom_byte()
+    if p < 0i64 { return .None }
+    maybe_flip_with(expr, percent, c.to_u8(), b.to_u8(), p.to_u8())
+}
+
+test "chaos_thresholds_and_positions" {
+    assert flip_threshold(DEFAULT_BIT_FLIP_PERCENT) == 31u64
+    assert should_flip(0u8, DEFAULT_BIT_FLIP_PERCENT)
+    assert should_flip(30u8, DEFAULT_BIT_FLIP_PERCENT)
+    assert !should_flip(31u8, DEFAULT_BIT_FLIP_PERCENT)
+    assert !should_flip(255u8, DEFAULT_BIT_FLIP_PERCENT)
+    assert flip_threshold(0u32) == 0u64
+    let i: u64 = 0u64
+    while i < 256u64 {
+        assert !should_flip(i.to_u8(), 0u32)
+        assert should_flip(i.to_u8(), 100u32)
+        i += 1u64
+    }
+    assert flip_threshold(1u32) == 3u64
+    assert flip_threshold(12u32) == 31u64
+    assert flip_threshold(50u32) == 128u64
+    assert flip_threshold(99u32) == 253u64
+    assert flip_threshold(100u32) == 256u64
+    assert clamp_percent(200u32) == 100u32
+    assert flip_threshold(200u32) == 256u64
+    assert should_flip(255u8, 200u32)
+    assert flip_positions(0u64, 9u8, 9u8) is .None
+    assert flip_positions(5u64, 7u8, 9u8) == .Some((2u64, 1u64))
+    assert flip_positions(256u64, 255u8, 16u8) == .Some((255u64, 0u64))
+}
+
+test "chaos_flip_logic" {
+    assert maybe_flip_with("2+2", 0u32, 0u8, 0u8, 0u8) is .None
+    assert maybe_flip_with("2+2", 100u32, 255u8, 0u8, 0u8) == .Some("3+2")
+    assert maybe_flip_with("2+2", DEFAULT_BIT_FLIP_PERCENT, 0u8, 0u8, 0u8) == .Some("3+2")
+    assert maybe_flip_with("2+2", DEFAULT_BIT_FLIP_PERCENT, 200u8, 0u8, 0u8) is .None
+    assert maybe_flip_with("2+2", DEFAULT_BIT_FLIP_PERCENT, 0u8, 0u8, 7u8) is .None
+    assert flip_at("2+2", 0u64, 0u64) is .Some("3+2")
+    assert flip_at("2+2", 0u64, 7u64) is .None
+    assert flip_at("2+2", 9u64, 0u64) is .None
+    provide { Num } {
+        assert maybe_flip("2+2", false, DEFAULT_BIT_FLIP_PERCENT) is .None
+        assert maybe_flip("2+2", true, 0u32) is .None
+        assert maybe_flip("", false, DEFAULT_BIT_FLIP_PERCENT) is .None
+    }
+}

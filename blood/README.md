@@ -94,8 +94,15 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
   Ctrl+B/O/D/H switch bases.
 - Conversion mode lands on the reference fresh default Angle with Degrees
   (Decimal) → Radians, with the reference stacked layout: a flat category
-  dropdown, a large editable source value with its unit dropdown beneath it,
-  and a read-only live target value with its unit dropdown. Category and unit
+  dropdown and two large editable value rows, each with its unit dropdown.
+  The last-edited row becomes the source and the other row the live target;
+  changing a row's unit makes that row the target, and an unparseable source
+  shows `Error` (a unit change while unparseable resets both rows to `0`).
+  Category switches carry the target number into both rows and reset units;
+  C zeroes both rows with bottom as source, and ⇅ swaps units while preserving
+  the top number. Source literals use the reference strict per-category parse
+  (not full expression evaluation), including fractional number-base renders,
+  and DMS literals render/parse per the reference grammar. Category and unit
   dropdowns are anchored popovers; long unit lists (notably currencies) show an
   auto-focused search field with case-insensitive filtering and a check mark on
   the current unit. The Angle `°′″` slot inserts separators in order, DMS
@@ -115,10 +122,18 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
 - Color scheme follows `--dark`/`--light`, persisted `color_scheme`, or the
   system scheme; UI language follows `RADIX_LANG`/`LANGUAGE`/`LC_ALL`/
   `LC_MESSAGES`/`LANG`.
+- Entry undo/redo uses the reference character-level `EditOp` insert/delete
+  log (insertions, deletions, selection replacements, fresh-start stack clear,
+  and op-boundary caret placement) rather than entry snapshots; keyboard `]`
+  skips over a pending `⌋`/`⌉` auto-pair closer. Math fixes (2+2=5, 1+1=3,
+  9+10=21, division by zero = 67) and opt-in random bit flips (reference
+  threshold/position/UTF-8-discard logic wired into evaluation) are ported
+  from the reference engine/chaos sources.
 - Blood tests pass (`blood test --release`), including headless UI tests,
-  rates/cache, picker catalog, currency completion, DMS parse/render,
-  history-cycle/caret, factorization, formula/char-code wire data and
-  user-function vectors.
+  rates/cache, picker catalog, currency completion, DMS parse/render/
+  conversion edge vectors, conversion role/reset/category/swap state tests,
+  EditOp diff/undo/redo vectors, math-fix/chaos vectors, history-cycle/caret,
+  factorization, formula/char-code wire data and user-function vectors.
 - CLI flags for smoke/debug: `--screenshot PATH`, `--mode basic|advanced|
   financial|programming|keyboard|conversion`, `--view prefs|favorites|about|
   shortcuts|help|formula|charcode|fx|vars`, `--formula ID`, `--entry TEXT`,
@@ -126,11 +141,11 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
 
 ## Remaining gaps
 
-- Conversion role semantics stay intentionally simple: the top value is the
-  editable source and the bottom value is the read-only live target; the
-  reference's both-editable fields and source/target role swap on unit change
-  are only partially modeled. Unit-popover search placeholder text is
-  English-only.
+- Conversion keypad insertion appends to the active row rather than tracking
+  the GtkEntry caret/selection inside the value field (typed keyboard editing
+  keeps native caret/selection behavior); conversion display honors the
+  Number-of-Decimals preference where the Rust source hardcodes 9. Unit-popover
+  search placeholder text is English-only.
 - History rows restore their equation on click and Alt+←/→ cycles them; the
   list renders all rows in a scrolling surface. Per-row tooltips and live
   re-render of a result shown in the entry after a format change are not
@@ -144,10 +159,7 @@ exchange rates), plus `xvfb-run`, `xdotool` and ImageMagick
   GtkPopover surfaces animate; the smoke script runs live menus/pickers and
   completion shots without `G_DEBUG=fatal-warnings` and keeps static surfaces,
   native dialogs and evaluation fatal-warning clean.
-- Entry undo/redo still tracks whole-entry snapshots (one per edit, so typing
-  and deletion are effectively character-step); caret position is restored to
-  the edit boundary after undo/redo/history recall via a deferred GTK
-  position set. It is not the reference's exact `EditOp` insert/delete log,
-  and bracket-close skip-over pairing is partial.
-- Math-fix / random-bit-flip logic outside these UI surfaces remains partial
-  (the preference toggles are persisted and wired into the engine env).
+- Caret position is restored after undo/redo/history recall via a deferred
+  GTK position set computed from the `EditOp` boundary; clearing a value in
+  Conversion mode shows `Error` (matching the reference parser) rather than
+  treating an empty field as zero.

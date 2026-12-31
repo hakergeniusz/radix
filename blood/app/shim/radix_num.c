@@ -1911,6 +1911,29 @@ static void complex_str(RVal *re, RVal *im, int fmt, uint32_t decimals, int trai
     }
 }
 
+// Positional base rendering with up to `decimals` fractional digits
+// (porting render_in_base in format.rs; no scientific notation).
+int64_t blood_radix_num_render_base(int64_t h, int32_t base, uint32_t decimals,
+                                    uint8_t *out, size_t cap) {
+    set_err(0);
+    RVal *v = ptr(h);
+    if (!v || !out || cap == 0) return -1;
+    if (decimals > 15) decimals = 15;
+    char buf[65536];
+    if (v->kind == RK_TEXT) {
+        snprintf(buf, sizeof buf, "%s", v->text);
+    } else if (v->kind == RK_COMPLEX) {
+        complex_str(v->re, v->im, 0, decimals, 0, 0, base, buf, sizeof buf);
+    } else {
+        real_base_str(v, base, decimals, buf, sizeof buf);
+    }
+    size_t n = strlen(buf);
+    if (n >= cap) n = cap - 1;
+    memcpy(out, buf, n);
+    out[n] = 0;
+    return (int64_t)n;
+}
+
 static void format_val(const RVal *v, int fmt, uint32_t decimals, int trailing, int group, int base,
                        char *out, size_t cap) {
     if (v->kind == RK_TEXT) { snprintf(out, cap, "%s", v->text); return; }
@@ -2096,6 +2119,18 @@ int64_t blood_radix_num_from_double(double d) {
     RVal *v = exact_from_decimal(buf);
     // mark as approx? conversion values are exact-ish; keep exact
     return reg(v);
+}
+
+// One drawn byte from /dev/urandom for opt-in chaos (reference chaos.rs).
+int64_t blood_radix_num_urandom_byte(void) {
+    set_err(0);
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (!f) { set_err(7); return -1; }
+    unsigned char b = 0;
+    size_t n = fread(&b, 1, 1, f);
+    fclose(f);
+    if (n != 1) { set_err(7); return -1; }
+    return (int64_t)b;
 }
 
 /* end of numeric core */

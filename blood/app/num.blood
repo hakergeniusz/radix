@@ -58,12 +58,14 @@ pub extern service Num {
     fn shr(a: i64, b: i64, bits: u32) -> i64 = "blood_radix_num_shr"
     fn modexp(a: i64, b: i64, p: i64) -> i64 = "blood_radix_num_modexp"
     fn format(h: i64, fmt: i32, decimals: u32, trailing: i32, group: i32, base: i32, out: [u8]) -> i64 = "blood_radix_num_format"
+    fn render_base(h: i64, base: i32, decimals: u32, out: [u8]) -> i64 = "blood_radix_num_render_base"
     fn to_compact(h: i64, out: [u8]) -> i64 = "blood_radix_num_to_compact"
     fn from_compact(text: std.ffi.CStr) -> i64 = "blood_radix_num_from_compact"
     fn from_double(d: f64) -> i64 = "blood_radix_num_from_double"
     fn last_error() -> i32 = "blood_radix_num_last_error"
     fn text(s: std.ffi.CStr) -> i64 = "blood_radix_num_text"
     fn random_unit() -> i64 = "blood_radix_num_random_unit"
+    fn urandom_byte() -> i64 = "blood_radix_num_urandom_byte"
 }
 
 priv fn to_cstr(s: str) -> std.ffi.CStr needs { std.mem.Arena } {
@@ -92,6 +94,14 @@ pub fn format(h: i64, fmt: i32, decimals: u32, trailing: bool, group: bool, base
     let buf: [u8] = [0u8; 65536u64]
     let n = Num.format(h, fmt, decimals, if trailing { 1i32 } else { 0i32 },
         if group { 1i32 } else { 0i32 }, base, buf)
+    if n <= 0i64 { return "" }
+    try { std.text.from_utf8_slice(buf[0u64..n.to_u64()])? }
+    catch { std.Malformed { .. } => "" }
+}
+
+pub fn render_base(h: i64, base: i32, decimals: u32) -> str needs { Num } {
+    let buf: [u8] = [0u8; 65536u64]
+    let n = Num.render_base(h, base, decimals, buf)
     if n <= 0i64 { return "" }
     try { std.text.from_utf8_slice(buf[0u64..n.to_u64()])? }
     catch { std.Malformed { .. } => "" }
@@ -127,3 +137,5 @@ pub fn text_val(s: str) -> i64 needs { Num } {
 }
 
 pub fn random_unit() -> i64 needs { Num } { Num.random_unit() }
+
+pub fn urandom_byte() -> i64 needs { Num } { Num.urandom_byte() }

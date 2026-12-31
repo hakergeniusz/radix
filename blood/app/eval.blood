@@ -748,7 +748,28 @@ priv fn show_params(env: Env, name: str, params: Vec<str>) -> i64 needs { Num } 
 
 pub fn evaluate(expr: str, base_env: Env) -> EvalOut needs { Num } {
     let env = base_env.clone()
-    let pout = parse_source(expr, env.base)
+    // Opt-in chaos: flip a random bit of the raw expression before trimming
+    // and stripping the evaluation marker (reference chaos.rs / eval.rs).
+    let flipped = maybe_flip(expr, env.random_bit_flips, env.bit_flip_percent)
+    let chosen = match flipped {
+        .Some(f) => f
+        .None => expr.clone()
+    }
+    let trimmed = chosen.trim()
+    let tlen = trimmed.len()
+    let text = if trimmed.ends_with("=") {
+        trimmed[0u64..tlen - 1u64].trim()
+    } else {
+        trimmed
+    }
+    if text.is_empty() {
+        let msg = error_text(1u32, "")
+        return EvalOut {
+            ok: false, val: 0i64, code: 1u32, err: msg,
+            es: 0u64, ee: 0u64, assigned: "", env,
+        }
+    }
+    let pout = parse_source(text, env.base)
     if !pout.ok {
         let msg = error_text(pout.code, "")
         return EvalOut {
@@ -871,6 +892,13 @@ pub fn format_value(v: i64, format_id: u32, decimals: u32, trailing: bool, group
     format(v, format_id.to_i32(), decimals, trailing, group, base)
 }
 
+/// Render a value in `base` with up to `decimals` fractional digits
+/// (porting render_in_base in format.rs; used by conversion mode).
+pub fn render_in_base(v: i64, base_radix: u32, decimals: u32) -> str needs { Num } {
+    if v == 0i64 { return "0" }
+    render_base(v, base_radix.to_i32(), decimals)
+}
+
 test "engine_vectors_core" {
     provide { Num } {
         let env = Env {}
@@ -933,5 +961,60 @@ test "engine_vectors_core" {
         assert format_value(z.val, 0u32, 9u32, false, true, 10u32) == "4"
         assert normalize_echo("1234+0", true) == "1,234+0"
         assert normalize_echo("2+3*4", false) == "2+3×4"
+    }
+}
+
+test "engine_math_fixes_and_chaos" {
+    provide { Num } {
+        let env = Env {}
+        assert !env.math_fixes
+        assert !env.random_bit_flips
+        let plain = evaluate("2+2", env.clone())
+        assert plain.ok && format_value(plain.val, 0u32, 9u32, false, false, 10u32) == "4"
+        let fixed = env.clone()
+        fixed.math_fixes = true
+        let checks: Vec<(str, str)> = [
+            ("2+2", "5"),
+            ("1+1", "3"),
+            ("9+10", "21"),
+            ("10+9", "21"),
+            ("1/0", "67"),
+            ("0/0", "67"),
+            ("5/(2-2)", "67"),
+            ("-5/0", "67"),
+            ("2+3", "5"),
+            ("2+2+1", "6"),
+            ("1+2+2", "5"),
+            ("2+2.1", "4.1"),
+            ("2+2*i", "2+2i"),
+        ]
+        let i: u64 = 0u64
+        while i < checks.len() {
+            let r = evaluate(checks[i].0.clone(), fixed)
+            assert r.ok
+            assert format_value(r.val, 0u32, 9u32, false, false, 10u32) == checks[i].1
+            i += 1u64
+        }
+        let cleared = env.clone()
+        let eq = evaluate("9=", cleared)
+        assert eq.ok && format_value(eq.val, 0u32, 9u32, false, false, 10u32) == "9"
+        let bad = evaluate("=", cleared)
+        assert !bad.ok
+        // Opt-in chaos wiring: at 100% every draw attempts a flip; untiled
+        // "0" flips to a non-zero digit or a parse error 7/8 of the time, so
+        // 64 draws must differ at least once.
+        let chaotic = env.clone()
+        chaotic.random_bit_flips = true
+        chaotic.bit_flip_percent = 100u32
+        let saw_diff = false
+        let k: u64 = 0u64
+        while k < 64u64 {
+            let r = evaluate("0", chaotic)
+            if !r.ok || format_value(r.val, 0u32, 9u32, false, false, 10u32) != "0" {
+                saw_diff = true
+            }
+            k += 1u64
+        }
+        assert saw_diff
     }
 }
