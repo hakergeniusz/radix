@@ -2,16 +2,62 @@
 /// Unknown keys and English pass through unchanged; C/POSIX locales map to English in main.
 namespace radix
 
+/// Parse one locale value (e.g. "pl_PL.UTF-8@euro") into a language code.
+/// Returns -1 for an unknown/disabled locale (including "C"/"POSIX"), 0 for
+/// English, 1..4 for pl/de/fr/es - matching src/i18n.rs::from_locale.
+pub fn locale_lang(code: str) -> i32 {
+    let t = code.trim()
+    if t.is_empty() || t == "C" || t == "POSIX" { return -1i32 }
+    let parts = t.split(".")
+    let head0 = parts[0u64].clone()
+    let parts2 = head0.split("@")
+    let head = parts2[0u64].clone()
+    if head.len() < 2u64 { return -1i32 }
+    let b0 = head.byte(0u64)
+    let b1 = head.byte(1u64)
+    let l0 = if b0 >= 65u8 && b0 <= 90u8 { b0 + 32u8 } else { b0 }
+    let l1 = if b1 >= 65u8 && b1 <= 90u8 { b1 + 32u8 } else { b1 }
+    if l0 == 101u8 && l1 == 110u8 { 0i32 }
+    else if l0 == 112u8 && l1 == 108u8 { 1i32 }
+    else if l0 == 100u8 && l1 == 101u8 { 2i32 }
+    else if l0 == 102u8 && l1 == 114u8 { 3i32 }
+    else if l0 == 101u8 && l1 == 115u8 { 4i32 }
+    else { -1i32 }
+}
+
 pub fn lang_from_code(code: str) -> u32 {
-    let parts = code.split(".")
-    let head = parts[0u64].clone()
-    let parts2 = head.split("@")
-    let head2 = parts2[0u64].clone()
-    if head2.starts_with("pl") { 1u32 }
-    else if head2.starts_with("de") { 2u32 }
-    else if head2.starts_with("fr") { 3u32 }
-    else if head2.starts_with("es") { 4u32 }
-    else { 0u32 }
+    let l = locale_lang(code)
+    if l < 0i32 { 0u32 } else { l.to_u32() }
+}
+
+/// Locale resolution, gettext-style, matching src/i18n.rs::detect:
+/// explicit RADIX_LANG override, else LANGUAGE (ignored when the effective
+/// locale is C/POSIX), else LC_ALL -> LC_MESSAGES -> LANG.
+pub fn choose_lang(
+    explicit: Option<str>, language: Option<str>,
+    lc_all: Option<str>, lc_messages: Option<str>, lang: Option<str>,
+) -> u32 {
+    if explicit is .Some(code) {
+        let l = locale_lang(code)
+        if l >= 0i32 { return l.to_u32() }
+        return 0u32
+    }
+    let a = match lc_all { .Some(v) => v.trim().clone(), .None => "" }
+    let m = match lc_messages { .Some(v) => v.trim().clone(), .None => "" }
+    let g = match lang { .Some(v) => v.trim().clone(), .None => "" }
+    let eff = if !a.is_empty() { a } else if !m.is_empty() { m } else { g }
+    if eff.is_empty() || eff == "C" || eff == "POSIX" { return 0u32 }
+    if language is .Some(list) {
+        let parts = list.split(":")
+        let i: u64 = 0u64
+        while i < parts.len() {
+            let l = locale_lang(parts[i].clone())
+            if l >= 0i32 { return l.to_u32() }
+            i += 1u64
+        }
+    }
+    let l2 = locale_lang(eff)
+    if l2 >= 0i32 { l2.to_u32() } else { 0u32 }
 }
 
 pub fn tr(lang: u32, key: str) -> str {
@@ -90,6 +136,7 @@ fn tr_pl(key: str) -> str {
         "Apply {} math fixes" => "Zastosuj poprawki matematyczne z {}",
         "Apply random bit flips" => "Zastosuj losowe zmiany bitów",
         "Bit Flip Frequency" => "Częstotliwość zmiany bitów",
+        "Bit {} (click to toggle)" => "Bit {} (kliknij, aby przełączyć)",
         "Chance per evaluation" => "Szansa przy każdym obliczeniu",
         "Inverse Functions" => "Funkcje odwrotne",
         "Clear Display" => "Wyczyść wyświetlacz",
@@ -100,7 +147,6 @@ fn tr_pl(key: str) -> str {
         "No functions defined" => "Brak zdefiniowanych funkcji",
         "Insert function definition template" => "Wstaw szablon definicji funkcji",
         "Function name" => "Nazwa funkcji",
-        "Functions" => "Funkcje",
         "Variables" => "Zmienne",
         "Variable name" => "Nazwa zmiennej",
         "Too large to factorize" => "Zbyt duże, aby rozłożyć",
@@ -110,7 +156,6 @@ fn tr_pl(key: str) -> str {
         "Updated: bundled snapshot" => "Zaktualizowano: wbudowany zrzut",
         "Updated {}" => "Zaktualizowano {}",
         "Source {}" => "Źródło: {}",
-        "Delete" => "Usuń",
         "Insert Character Code" => "Wstaw kod znaku",
         "All fields must be numeric." => "Wszystkie pola muszą być liczbami.",
         "Unknown formula." => "Nieznany wzór.",
@@ -150,6 +195,7 @@ fn tr_pl(key: str) -> str {
         "Complex Conjugate" => "Sprzężenie zespolone",
         "Compounding Term" => "Okres kapitalizacji",
         "Cosine" => "Cosinus",
+        "Decimal Point" => "Przecinek dziesiętny",
         "Decimal Point [.]" => "Przecinek dziesiętny [.]",
         "Degree (°)" => "Stopień (°)",
         "Degrees, minutes, seconds" => "Stopnie, minuty, sekundy",
@@ -345,6 +391,7 @@ fn tr_de(key: str) -> str {
         "Apply {} math fixes" => "Mathe-Korrekturen {} anwenden",
         "Apply random bit flips" => "Zufällige Bit-Flips anwenden",
         "Bit Flip Frequency" => "Bit-Flip-Häufigkeit",
+        "Bit {} (click to toggle)" => "Bit {} (zum Umschalten klicken)",
         "Chance per evaluation" => "Wahrscheinlichkeit pro Auswertung",
         "Inverse Functions" => "Umkehrfunktionen",
         "Clear Display" => "Anzeige leeren",
@@ -355,7 +402,6 @@ fn tr_de(key: str) -> str {
         "No functions defined" => "Keine Funktionen definiert",
         "Insert function definition template" => "Vorlage für Funktionsdefinition einfügen",
         "Function name" => "Funktionsname",
-        "Functions" => "Funktionen",
         "Variables" => "Variablen",
         "Variable name" => "Variablenname",
         "Too large to factorize" => "Zu groß zum Faktorisieren",
@@ -365,7 +411,6 @@ fn tr_de(key: str) -> str {
         "Updated: bundled snapshot" => "Aktualisiert: mitgelieferter Snapshot",
         "Updated {}" => "Aktualisiert {}",
         "Source {}" => "Quelle: {}",
-        "Delete" => "Löschen",
         "Insert Character Code" => "Zeichencode einfügen",
         "All fields must be numeric." => "Alle Felder müssen Zahlen sein.",
         "Unknown formula." => "Unbekannte Formel.",
@@ -405,6 +450,7 @@ fn tr_de(key: str) -> str {
         "Complex Conjugate" => "Komplex konjugiert",
         "Compounding Term" => "Aufzinsungsperiode",
         "Cosine" => "Kosinus",
+        "Decimal Point" => "Dezimaltrennzeichen",
         "Decimal Point [.]" => "Dezimaltrennzeichen [.]",
         "Degree (°)" => "Grad (°)",
         "Degrees, minutes, seconds" => "Grad, Minuten, Sekunden",
@@ -600,6 +646,7 @@ fn tr_fr(key: str) -> str {
         "Apply {} math fixes" => "Appliquer les corrections mathématiques de {}",
         "Apply random bit flips" => "Appliquer des basculements de bits aléatoires",
         "Bit Flip Frequency" => "Fréquence de basculement de bits",
+        "Bit {} (click to toggle)" => "Bit {} (cliquez pour basculer)",
         "Chance per evaluation" => "Probabilité par calcul",
         "Inverse Functions" => "Fonctions inverses",
         "Clear Display" => "Effacer l’affichage",
@@ -610,7 +657,6 @@ fn tr_fr(key: str) -> str {
         "No functions defined" => "Aucune fonction définie",
         "Insert function definition template" => "Insérer le modèle de définition de fonction",
         "Function name" => "Nom de la fonction",
-        "Functions" => "Fonctions",
         "Variables" => "Variables",
         "Variable name" => "Nom de la variable",
         "Too large to factorize" => "Trop grand pour être factorisé",
@@ -620,7 +666,6 @@ fn tr_fr(key: str) -> str {
         "Updated: bundled snapshot" => "Mis à jour : instantané intégré",
         "Updated {}" => "Mis à jour {}",
         "Source {}" => "Source : {}",
-        "Delete" => "Supprimer",
         "Insert Character Code" => "Insérer le code du caractère",
         "All fields must be numeric." => "Tous les champs doivent être numériques.",
         "Unknown formula." => "Formule inconnue.",
@@ -660,6 +705,7 @@ fn tr_fr(key: str) -> str {
         "Complex Conjugate" => "Conjugué complexe",
         "Compounding Term" => "Terme de capitalisation",
         "Cosine" => "Cosinus",
+        "Decimal Point" => "Virgule décimale",
         "Decimal Point [.]" => "Virgule décimale [.]",
         "Degree (°)" => "Degré (°)",
         "Degrees, minutes, seconds" => "Degrés, minutes, secondes",
@@ -855,6 +901,7 @@ fn tr_es(key: str) -> str {
         "Apply {} math fixes" => "Aplicar correcciones matemáticas de {}",
         "Apply random bit flips" => "Aplicar inversiones de bits aleatorias",
         "Bit Flip Frequency" => "Frecuencia de inversión de bits",
+        "Bit {} (click to toggle)" => "Bit {} (haz clic para cambiar)",
         "Chance per evaluation" => "Probabilidad por cálculo",
         "Inverse Functions" => "Funciones inversas",
         "Clear Display" => "Borrar la pantalla",
@@ -865,7 +912,6 @@ fn tr_es(key: str) -> str {
         "No functions defined" => "No hay funciones definidas",
         "Insert function definition template" => "Insertar plantilla de definición de función",
         "Function name" => "Nombre de función",
-        "Functions" => "Funciones",
         "Variables" => "Variables",
         "Variable name" => "Nombre de variable",
         "Too large to factorize" => "Demasiado grande para factorizar",
@@ -914,6 +960,7 @@ fn tr_es(key: str) -> str {
         "Complex Conjugate" => "Conjugado complejo",
         "Compounding Term" => "Período de capitalización",
         "Cosine" => "Coseno",
+        "Decimal Point" => "Separador decimal",
         "Decimal Point [.]" => "Separador decimal [.]",
         "Degree (°)" => "Grado (°)",
         "Degrees, minutes, seconds" => "Grados, minutos, segundos",
@@ -1039,4 +1086,45 @@ fn tr_es(key: str) -> str {
         "Search..." => "Buscar...",
         _ => key.clone(),
     }
+}
+
+test "i18n_locale_resolution_and_tables" {
+    assert locale_lang("pl_PL.UTF-8@euro") == 1i32
+    assert locale_lang("de_DE") == 2i32
+    assert locale_lang("fr_FR.UTF-8") == 3i32
+    assert locale_lang("es_ES") == 4i32
+    assert locale_lang("en_US") == 0i32
+    assert locale_lang("C") == -1i32
+    assert locale_lang("POSIX") == -1i32
+    assert locale_lang("C.UTF-8") == -1i32
+    assert locale_lang("po_PL") == -1i32
+    assert locale_lang("polish") == -1i32
+    assert lang_from_code("pl_PL.UTF-8") == 1u32
+    assert lang_from_code("C") == 0u32
+    // Explicit override wins; unknown explicit falls back to English.
+    assert choose_lang(.Some("pl"), .Some("de"), .Some("fr"), .None, .Some("es")) == 1u32
+    assert choose_lang(.Some("xx"), .Some("pl"), .None, .None, .Some("pl_PL")) == 0u32
+    // LANGUAGE precedes LC_ALL for non-C locales, first valid part wins.
+    assert choose_lang(.None, .Some("xx:de:fr"), .Some("es_ES"), .None, .Some("pl_PL")) == 2u32
+    assert choose_lang(.None, .Some("de"), .Some("es_ES"), .None, .None) == 2u32
+    // C/POSIX effective locale disables translations (LANGUAGE ignored).
+    assert choose_lang(.None, .Some("pl"), .Some("C"), .None, .Some("pl_PL")) == 0u32
+    assert choose_lang(.None, .Some("pl"), .None, .Some("POSIX"), .None) == 0u32
+    // Fall back to effective locale.
+    assert choose_lang(.None, .None, .None, .Some("de_DE.UTF-8"), .Some("pl_PL")) == 2u32
+    assert choose_lang(.None, .None, .None, .None, .Some("fr_FR")) == 3u32
+    assert choose_lang(.None, .None, .None, .None, .None) == 0u32
+    // Full table coverage for the two previously missing reference keys.
+    assert tr(1u32, "Decimal Point") == "Przecinek dziesiętny"
+    assert tr(2u32, "Decimal Point") == "Dezimaltrennzeichen"
+    assert tr(3u32, "Decimal Point") == "Virgule décimale"
+    assert tr(4u32, "Decimal Point") == "Separador decimal"
+    assert tr(1u32, "Bit {} (click to toggle)") == "Bit {} (kliknij, aby przełączyć)"
+    assert tr(2u32, "Bit {} (click to toggle)") == "Bit {} (zum Umschalten klicken)"
+    assert tr(3u32, "Bit {} (click to toggle)") == "Bit {} (cliquez pour basculer)"
+    assert tr(4u32, "Bit {} (click to toggle)") == "Bit {} (haz clic para cambiar)"
+    // Keys absent from the reference tables pass through unchanged.
+    assert tr(1u32, "Functions") == "Functions"
+    assert tr(1u32, "Delete") == "Delete"
+    assert tr(0u32, "Decimal Point") == "Decimal Point"
 }

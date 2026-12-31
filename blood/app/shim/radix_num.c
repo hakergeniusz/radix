@@ -1127,7 +1127,6 @@ static int rounding_op(RVal *v, int op, RVal **out) {
             if (neg) mpz_neg(n, n);
             mpz_clear(num2); mpz_clear(den2);
             mpq_clear(aq);
-            mpz_clear(n); mpq_clear(q);
             if (inexact) {
                 mpfr_t f; mpfr_init2(f, WORK_P);
                 mpfr_set_z(f, n, RM);
@@ -1137,6 +1136,7 @@ static int rounding_op(RVal *v, int op, RVal **out) {
             } else {
                 *out = make_exact_z(n);
             }
+            mpz_clear(n); mpq_clear(q);
             return 1;
         }
     }

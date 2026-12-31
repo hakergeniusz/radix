@@ -193,6 +193,13 @@ test "rates_parse_and_fallback" {
     assert convert(2u32, "Euro", "US Dollar", 100.0, 9u32, false, false, live) == "200"
     let empty: Vec<(str, f64)> = []
     assert convert(2u32, "Euro", "US Dollar", 100.0, 9u32, false, false, empty).starts_with("108.")
+    // With live rates present, a code missing from the table is an unknown
+    // rate (reference Rates::convert -> None -> Error), not a fallback value.
+    let partial: Vec<(str, f64)> = [("USD", 1.0)]
+    assert convert(2u32, "Euro", "US Dollar", 100.0, 9u32, false, false, partial) == "Error"
+    assert convert(2u32, "US Dollar", "Euro", 100.0, 9u32, false, false, partial) == "Error"
+    assert convert(2u32, "US Dollar", "US Dollar", 100.0, 9u32, false, false, partial) == "100"
+    assert convert(2u32, "Euro", "US Dollar", 100.0, 9u32, false, false, [("USD", 1.0), ("EUR", 0.5)]) == "200"
     assert unix_to_date(1700000000i64) == "2023-11-14"
     assert unix_to_date(0i64) == "1970-01-01"
 }

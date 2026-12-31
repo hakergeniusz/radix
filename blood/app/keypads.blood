@@ -25,8 +25,11 @@ fn act(key: str, label: str, action: str, css: str) -> PadBtn {
 }
 
 fn inv_btn(key: str, direct_label: str, direct_tok: str, inv_label: str, inv_tok: str, inverse: bool) -> PadBtn {
-    if inverse { tok(key, inv_label, inv_tok, "radix-btn") }
-    else { tok(key, direct_label, direct_tok, "radix-btn") }
+    let action = if key == "kp_sq" { "square_inv" } else { "" }
+    let b = if inverse { tok(key, inv_label, inv_tok, "radix-btn") }
+        else { tok(key, direct_label, direct_tok, "radix-btn") }
+    b.action = action
+    b
 }
 
 fn digit(d: str) -> PadBtn {
@@ -83,7 +86,7 @@ fn advanced_rows(inverse: bool, lang: u32) -> Vec<PadRow> {
     [
         PadRow { items: [
             act("kp_inv", "⇧⁻¹", "inverse", "radix-btn inverse-toggle")
-            tok("kp_sq", if inverse { "√" } else { "x²" }, if inverse { "√(" } else { "²" }, "radix-btn")
+            tok("kp_sq", "x²", "²", "radix-btn")
             tok("kp_pow", "xʸ", "^", "radix-btn")
             tok("kp_conj", "conj", "conj(", "radix-btn")
             tok("kp_invx", "x⁻¹", "⁻¹", "radix-btn")
@@ -206,8 +209,8 @@ fn programming_rows(inverse: bool, lang: u32, base: u32, word_bits: u32) -> Vec<
             tok("kp_mod", "mod", "mod ", "radix-btn")
         ] }
         PadRow { items: [
-            tok("kp_and", "∧", "&", "radix-btn")
-            tok("kp_or", "∨", "|", "radix-btn")
+            tok("kp_and", "∧", "∧", "radix-btn")
+            tok("kp_or", "∨", "∨", "radix-btn")
             tok("kp_logy", "logᵧ", "log(", "radix-btn")
             tok("kp_swap", "swap", "bswap(", "radix-btn")
             tok("kp_round2", "[x]", "[ ]", "radix-btn")
@@ -216,8 +219,8 @@ fn programming_rows(inverse: bool, lang: u32, base: u32, word_bits: u32) -> Vec<
             tok("kp_pct", "%", "%", "radix-btn")
         ] }
         PadRow { items: [
-            tok("kp_not", "¬", "not ", "radix-btn")
-            tok("kp_xor", "⊻", "xor ", "radix-btn")
+            tok("kp_not", "¬", "¬", "radix-btn")
+            tok("kp_xor", "⊻", "⊻", "radix-btn")
             inv_btn("kp_log", "log", "log(", "10ˣ", "10^(", inverse)
             tok("kp_int", "int", "int(", "radix-btn")
             tok("kp_abs", "|x|", "| |", "radix-btn")
@@ -246,6 +249,12 @@ fn programming_rows(inverse: bool, lang: u32, base: u32, word_bits: u32) -> Vec<
     ]
 }
 
+fn conv_dot_btn() -> PadBtn {
+    let b = tok("kp_dot", ".", ".", "radix-btn")
+    b.action = "conv_dot"
+    b
+}
+
 fn conversion_rows(cat: u32, slot: str, lang: u32) -> Vec<PadRow> {
     let hex = cat == 9u32
     let rows: Vec<PadRow> = [
@@ -261,7 +270,7 @@ fn conversion_rows(cat: u32, slot: str, lang: u32) -> Vec<PadRow> {
         PadRow { items: if hex { [digit("1"), digit("2"), digit("3"), digit("4"), digit("5")] }
             else { [digit("1"), digit("2"), digit("3")] } }
         PadRow { items: [
-            digit("0"), tok("kp_dot", ".", ".", "radix-btn")
+            digit("0"), conv_dot_btn()
             act("kp_slot", slot, "conv_slot", "radix-btn")
         ] }
     ]
@@ -276,11 +285,13 @@ pub fn keypad_tooltip(lang: u32, action: str, label: str) -> str {
     if action == "conv_clear" { return tr(lang, "Clear") }
     if action == "conv_swap" { return tr(lang, "Swap Units") }
     if action == "conv_bs" { return tr(lang, "Backspace") }
+    if action == "conv_dot" { return tr(lang, "Decimal Point") }
     if action == "conv_slot" {
         if label == "ⓘ" { return tr(lang, "Exchange Rate Details") }
         if label == "°′″" { return tr(lang, "Degrees, minutes, seconds") }
         return ""
     }
+    if action == "square_inv" { return tr(lang, "Square [Ctrl+2]") }
     if action == "equals" { return tr(lang, "Calculate [=]") }
     if action == "super" { return tr(lang, "Superscript Mode [Ctrl]") }
     if action == "sub" { return tr(lang, "Subscript Mode") }
@@ -288,7 +299,7 @@ pub fn keypad_tooltip(lang: u32, action: str, label: str) -> str {
     if action == "factor" { return tr(lang, "Factorize [Ctrl+F]") }
     if action == "charcode" { return tr(lang, "Insert Character Code") }
     if action == "angle" { return tr(lang, "Angle Unit: Degrees") }
-    if action == "currency_conv" { return label.clone() }
+    if action == "currency_conv" { return "" }
     if action.starts_with("formula:") { return label.clone() }
     match label {
         "×" => tr(lang, "Multiply [*]"),
@@ -393,10 +404,10 @@ pub fn function_catalog() -> Vec<(str, str, str)> {
         ("Complex", "Im", "im(")
         ("Complex", "Arg", "arg(")
         ("Complex", "conj", "conj(")
-        ("Bitwise", "∧", "&")
-        ("Bitwise", "∨", "|")
-        ("Bitwise", "⊻", "xor ")
-        ("Bitwise", "¬", "not ")
+        ("Bitwise", "∧", "∧")
+        ("Bitwise", "∨", "∨")
+        ("Bitwise", "⊻", "⊻")
+        ("Bitwise", "¬", "¬")
         ("Bitwise", "«", "<<")
         ("Bitwise", "»", ">>")
         ("Bitwise", "twos", "twos(")
@@ -427,4 +438,26 @@ test "keypad_basic_rows_and_catalog" {
     assert keypad(5u32, false, 10u32, 7u32, "", 0u32, 64u32).len() == 0u64
     let conv_hex = keypad(4u32, false, 10u32, 9u32, "", 0u32, 64u32)
     assert conv_hex[1u64].items.len() == 5u64
+    // Reference programming keypad inserts glyph operators, not ASCII
+    // spellings (the parser accepts only glyphs).
+    let prog = keypad(3u32, false, 16u32, 7u32, "", 0u32, 64u32)
+    assert prog[1u64].items[0u64].token == "∧"
+    assert prog[1u64].items[1u64].token == "∨"
+    assert prog[2u64].items[0u64].token == "¬"
+    assert prog[2u64].items[1u64].token == "⊻"
+    // Advanced x² is not inverted; financial/programming x²/√ share the
+    // Square [Ctrl+2] tooltip.
+    let adv_inv = keypad(1u32, true, 10u32, 7u32, "", 0u32, 64u32)
+    assert adv_inv[0u64].items[1u64].label == "x²"
+    assert adv_inv[0u64].items[1u64].token == "²"
+    let fin_inv = keypad(2u32, true, 10u32, 7u32, "", 0u32, 64u32)
+    assert fin_inv[0u64].items[1u64].label == "√"
+    assert keypad_tooltip(0u32, fin_inv[0u64].items[1u64].action.clone(), fin_inv[0u64].items[1u64].label.clone()) == "Square [Ctrl+2]"
+    // Conversion dot uses the short reference tooltip.
+    assert conv[4u64].items[1u64].action == "conv_dot"
+    assert keypad_tooltip(0u32, "conv_dot", ".") == "Decimal Point"
+    assert keypad_tooltip(0u32, "conv_dot", ".") == tr(0u32, "Decimal Point")
+    assert keypad_tooltip(1u32, "conv_dot", ".") == "Przecinek dziesiętny"
+    assert keypad_tooltip(0u32, "currency_conv", "Currency Conversion") == ""
+    assert keypad_tooltip(0u32, "", "x²") == "Square [Ctrl+2]"
 }

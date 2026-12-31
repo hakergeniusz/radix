@@ -48,3 +48,35 @@ pub fn unit_index(names: [str], want: str) -> u32 {
     }
     0u32
 }
+test "unit_and_currency_datasets_match_reference" {
+    assert units_for(0u32).len() == 4u64
+    assert units_for(1u32).len() == 10u64
+    assert units_for(3u32).len() == 10u64
+    assert units_for(4u32).len() == 10u64
+    assert units_for(5u32).len() == 8u64
+    assert units_for(6u32).len() == 5u64
+    assert units_for(7u32).len() == 18u64
+    assert units_for(7u32)[0u64].0 == "Parsecs"
+    assert units_for(7u32)[17u64].0 == "Desktop Publishing Points"
+    assert units_for(8u32).len() == 9u64
+    assert units_for(10u32).len() == 8u64
+    assert units_for(11u32).len() == 6u64
+    assert units_for(13u32).len() == 15u64
+    assert unit_factor(7u32, "Kilometers") == 1000.0
+    assert unit_factor(7u32, "Miles") == 1609.344
+    assert unit_factor(13u32, "Milliliters") == 0.000001
+    assert unit_factor(5u32, "Electronvolts") == 0.0000000000000000001602176634
+    assert unit_index(unit_names(7u32), "Meters") == 9u32
+    let cs = currencies()
+    assert cs.len() == 156u64
+    assert cs[0u64].0 == "AED" && cs[0u64].1 == "UAE Dirham" && cs[0u64].2 == "د.إ"
+    assert cs[155u64].0 == "ZWL" && cs[155u64].1 == "Zimbabwean Dollar"
+    assert currency_code_for_name("US Dollar") == "USD"
+    assert currency_code_for_name("USD") == "USD"
+    assert currency_name_for_code("PLN") == "Polish Zloty"
+    assert currency_name_for_code("XXX") == "XXX"
+    assert fallback_rate("EUR") == 0.92f64
+    assert fallback_rate("US Dollar") == 1.0f64
+    assert fallback_rate("Unknown") == 0.0f64
+    assert currency_names().len() == 156u64
+}

@@ -1026,3 +1026,446 @@ test "engine_math_fixes_and_chaos" {
         assert saw_diff
     }
 }
+
+test "engine_reference_parity_vectors" {
+    provide { Num } {
+        let env = Env {}
+        let cases: Vec<(str, str)> = [
+            ("2+3*4", "14"),
+            ("(2+3)*4", "20"),
+            ("10-4-3", "3"),
+            ("100/5/2", "10"),
+            ("2^3^2", "512"),
+            ("-5+3", "−2"),
+            ("50%", "0.5"),
+            ("100+10%", "110"),
+            ("100*10%", "10"),
+            ("200-50%", "100"),
+            ("10%%", "0.001"),
+            ("1+100+10%", "111.1"),
+            ("(100+10)%", "1.1"),
+            ("10%^2", "1"),
+            ("50%+50%", "0.75"),
+            ("100+10%*2", "100.2"),
+            ("10%+1", "1.1"),
+            ("5!", "120"),
+            ("0!", "1"),
+            ("2.5!", "3.32335097"),
+            ("-4!", "−24"),
+            ("171!", "1.24101807×10³⁰⁹"),
+            ("1÷3×3", "1"),
+            ("10÷4+1÷2", "3"),
+            ("2^1024", "1.797693135×10³⁰⁸"),
+            ("sqrt(2)", "1.414213562"),
+            ("sqrt(4)", "2"),
+            ("√4", "2"),
+            ("log(8;2)", "3"),
+            ("log(100)", "2"),
+            ("log2(8)", "3"),
+            ("ln(e)", "1"),
+            ("e^2", "7.389056099"),
+            ("round(2.5)", "3"),
+            ("round(-2.5)", "−3"),
+            ("[2.5]", "3"),
+            ("[2.3]", "2"),
+            ("[2.7]", "3"),
+            ("[-2.5]", "−3"),
+            ("sin(30)", "0.5"),
+            ("cos(60)", "0.5"),
+            ("sin(90)", "1"),
+            ("tan(45)", "1"),
+            ("sin(pi/2)", "0.027412134"),
+            ("asin(0.5)", "30"),
+            ("acos(0.5)", "60"),
+            ("atan(1)", "45"),
+            ("sinh(1)", "1.175201194"),
+            ("12∧10", "8"),
+            ("12∨10", "14"),
+            ("12⊻10", "6"),
+            ("¬5", "1.844674407×10¹⁹"),
+            ("twos 5", "1.844674407×10¹⁹"),
+            ("bswap 255", "1.837468648×10¹⁹"),
+            ("bswap(255)", "1.837468648×10¹⁹"),
+            ("1<<10", "1024"),
+            ("1024>>3", "128"),
+            ("5<<63", "9.223372037×10¹⁸"),
+            ("1<<64", "0"),
+            ("255+1", "256"),
+            ("floor(-2.5)", "−3"),
+            ("ceil(-2.5)", "−2"),
+            ("int(-2.5)", "−2"),
+            ("frac(-2.5)", "−0.5"),
+            ("floor(pi)", "3"),
+            ("floor(2.5)", "2"),
+            ("ceil(2.5)", "3"),
+            ("int(2.5)", "2"),
+            ("frac(2.5)", "0.5"),
+            ("5³", "125"),
+            ("4⁻¹", "0.25"),
+            ("2²*2", "8"),
+            ("(2+3)²", "25"),
+            ("12 mod 10", "2"),
+            ("mod(12;10)", "2"),
+            ("-7 mod 3", "2"),
+            ("5.5 mod 2", "1.5"),
+            ("modexp(5;3;13)", "8"),
+            ("modexp(2;10;1000)", "24"),
+            ("sum(1;2;3)", "6"),
+            ("sumsq(1;2;3)", "14"),
+            ("average(2;4;6)", "4"),
+            ("median(1;2;3;4)", "2.5"),
+            ("median(3;1;2)", "2"),
+            ("min(3;1;2)", "1"),
+            ("max(3;1;2)", "3"),
+            ("stdev(2;4;4;4;5;5;7;9)", "2.138089935"),
+            ("var(2;4;4;4;5;5;7;9)", "4.571428571"),
+            ("stdevp(2;4;4;4;5;5;7;9)", "2"),
+            ("sqrt(-1)", "i"),
+            ("sqrt(-4)", "2i"),
+            ("2*i", "2i"),
+            ("-i", "−i"),
+            ("i^2", "−1"),
+            ("(1+i)*(1-i)", "2"),
+            ("(1+i)+(1-i)", "2"),
+            ("(1+2*i)*(2-i)", "4+3i"),
+            ("(4+2*i)/(1+i)", "3−i"),
+            ("conj(3+2*i)", "3−2i"),
+            ("re(3+2*i)", "3"),
+            ("im(3+2*i)", "2"),
+            ("abs(3+4*i)", "5"),
+            ("arg(i)", "1.570796327"),
+            ("c", "299792458"),
+            ("g", "9.80665"),
+            ("h", "6.62607015×10⁻³⁴"),
+            ("NA", "6.02214076×10²³"),
+            ("G", "6.6743×10⁻¹¹"),
+            ("σ", "5.670374419×10⁻⁸"),
+            ("SQRT(4)", "2"),
+            ("Pi*2", "6.283185307"),
+            ("TAU/2", "3.141592654"),
+            (".5", "0.5"),
+            ("10 - 4 - 3", "3"),
+            ("  2+3  ", "5"),
+            ("5.", "5"),
+            ("-2.5", "−2.5"),
+            ("0.007379646", "0.007379646"),
+            ("5√5", "11.180339887"),
+            ("2√5", "4.472135955"),
+            ("5√5√5", "25"),
+            ("9=", "9"),
+            ("2+3=", "5"),
+            ("0^0", "1"),
+            ("(-2.5)!", "2.363271801"),
+            ("c₀", "299792458"),
+            ("Nᴀ", "6.02214076×10²³"),
+            ("pi", "3.141592654"),
+            ("tau÷2", "3.141592654"),
+            ("e", "2.718281828"),
+            ("2+2", "4"),
+            ("1+1", "2"),
+            ("9+10", "19"),
+            ("10^21", "1×10²¹"),
+            ("61917364224", "61917364224"),
+            ("0.833333333×111", "92.499999963"),
+        ]
+        let i: u64 = 0u64
+        let fails: Vec<str> = []
+        while i < cases.len() {
+            let r = evaluate(cases[i].0.clone(), env.clone())
+            let got = if r.ok { format_value(r.val, 0u32, 9u32, false, false, 10u32) } else { "ERR:${r.code}:${r.err}" }
+            if got != cases[i].1 {
+                fails.push("${cases[i].0} => ${got} (want ${cases[i].1})")
+            }
+            i += 1u64
+        }
+        assert fails.is_empty()
+    }
+}
+
+test "engine_reference_env_format_and_error_vectors" {
+    provide { Num } {
+        // Angle units.
+        let env = Env { angle: 1u32 }
+        let r1 = evaluate("sin(pi/2)", env.clone())
+        assert r1.ok && format_value(r1.val, 0u32, 9u32, false, false, 10u32) == "1"
+        let r2 = evaluate("tan(0)", env.clone())
+        assert r2.ok && format_value(r2.val, 0u32, 9u32, false, false, 10u32) == "0"
+        let grad = Env { angle: 2u32 }
+        let r3 = evaluate("sin(100)", grad.clone())
+        assert r3.ok && format_value(r3.val, 0u32, 9u32, false, false, 10u32) == "1"
+        let r4 = evaluate("tan(100)", grad.clone())
+        assert !r4.ok && r4.code == 3u32
+
+        // 8-bit word domain.
+        let w8 = Env { word_bits: 8u32 }
+        let r5 = evaluate("255+1", w8.clone())
+        assert r5.ok && format_value(r5.val, 0u32, 9u32, false, false, 10u32) == "256"
+        let r6 = evaluate("¬0", w8.clone())
+        assert r6.ok && format_value(r6.val, 0u32, 9u32, false, false, 10u32) == "255"
+        let r7 = evaluate("¬5", w8.clone())
+        assert r7.ok && format_value(r7.val, 0u32, 9u32, false, false, 10u32) == "250"
+
+        // Bases + base rendering.
+        let bin = Env { base: 2u32 }
+        let r8 = evaluate("1010.1", bin.clone())
+        assert r8.ok && format_value(r8.val, 0u32, 9u32, false, false, 10u32) == "10.5"
+        let r9 = evaluate("1010.12", bin.clone())
+        assert !r9.ok && r9.code == 1u32
+        let hex = Env { base: 16u32 }
+        let r10 = evaluate("abc", hex.clone())
+        assert r10.ok && format_value(r10.val, 0u32, 9u32, false, false, 10u32) == "2748"
+        let r11 = evaluate("ff", hex.clone())
+        assert r11.ok && format_value(r11.val, 0u32, 9u32, false, false, 10u32) == "255"
+        let r12 = evaluate("1f+1", hex.clone())
+        assert r12.ok && format_value(r12.val, 0u32, 9u32, false, false, 10u32) == "32"
+        let r13 = evaluate("sqrt(4)", hex.clone())
+        assert r13.ok && format_value(r13.val, 0u32, 9u32, false, false, 10u32) == "2"
+        let dec = Env {}
+        let r14 = evaluate("ff", dec.clone())
+        assert !r14.ok && r14.code == 4u32
+        let neg = evaluate("-26.85", dec.clone())
+        assert neg.ok
+        assert render_in_base(neg.val, 2u32, 9u32) == "−11010.110110011"
+        assert render_in_base(neg.val, 16u32, 9u32) == "−1A.D9999999A"
+        let not5 = evaluate("¬5", dec.clone())
+        assert not5.ok
+        assert render_in_base(not5.val, 10u32, 9u32) == "18446744073709551610"
+        let twos5 = evaluate("twos 5", dec.clone())
+        assert twos5.ok
+        assert render_in_base(twos5.val, 16u32, 9u32) == "FFFFFFFFFFFFFFFB"
+        let bs = evaluate("bswap 255", dec.clone())
+        assert bs.ok
+        assert render_in_base(bs.val, 16u32, 9u32) == "FF00000000000000"
+
+        // Formatting prefs: format ids 0 automatic, 1 fixed, 2 scientific, 3 engineering.
+        let p99 = evaluate("99", dec.clone())
+        assert p99.ok
+        assert format_value(p99.val, 2u32, 9u32, false, false, 10u32) == "9.9×10¹"
+        let p9 = evaluate("9", dec.clone())
+        assert p9.ok
+        assert format_value(p9.val, 2u32, 9u32, false, false, 10u32) == "9"
+        let p6 = evaluate("6", dec.clone())
+        assert p6.ok
+        assert format_value(p6.val, 2u32, 9u32, false, false, 10u32) == "6"
+        let pe = evaluate("1.23*10^-5", dec.clone())
+        assert pe.ok
+        assert format_value(pe.val, 3u32, 9u32, false, false, 10u32) == "12.3×10⁻⁶"
+        let p333 = evaluate("333.333333333", dec.clone())
+        assert p333.ok
+        assert format_value(p333.val, 3u32, 9u32, false, false, 10u32) == "333.333333333"
+        let p128 = evaluate("128", dec.clone())
+        assert p128.ok
+        assert format_value(p128.val, 3u32, 9u32, false, false, 10u32) == "128"
+        let pbs = evaluate("bswap 255", dec.clone())
+        assert pbs.ok
+        assert format_value(pbs.val, 3u32, 9u32, false, false, 10u32) == "18.37468648×10¹⁸"
+        let p21 = evaluate("10^21", dec.clone())
+        assert p21.ok
+        assert format_value(p21.val, 0u32, 9u32, false, false, 10u32) == "1×10²¹"
+        assert format_value(p21.val, 3u32, 9u32, false, false, 10u32) == "1×10²¹"
+        assert format_value(not5.val, 1u32, 9u32, false, false, 10u32) == "1844674407370…"
+        let p23 = evaluate("2+3", dec.clone())
+        assert p23.ok
+        assert format_value(p23.val, 1u32, 9u32, false, false, 10u32) == "5"
+        let p25 = evaluate("2.5", dec.clone())
+        assert p25.ok
+        assert format_value(p25.val, 1u32, 9u32, false, false, 10u32) == "2.5"
+        assert format_value(p23.val, 0u32, 6u32, true, true, 10u32) == "5.000000"
+        let p1234567 = evaluate("1234567", dec.clone())
+        assert p1234567.ok
+        assert format_value(p1234567.val, 0u32, 6u32, true, true, 10u32) == "1,234,567.000000"
+        let pfrac = evaluate("0.833333333×111", dec.clone())
+        assert pfrac.ok
+        assert format_value(pfrac.val, 0u32, 9u32, false, false, 10u32) == "92.499999963"
+        assert format_value(pfrac.val, 0u32, 2u32, false, false, 10u32) == "92.5"
+        let p56 = evaluate("5÷6", dec.clone())
+        assert p56.ok
+        assert format_value(p56.val, 0u32, 2u32, false, false, 10u32) == "0.83"
+        let psm = evaluate("0.0000123", dec.clone())
+        assert psm.ok
+        assert format_value(psm.val, 0u32, 6u32, false, false, 10u32) == "0.000012"
+        let p1000 = evaluate("1000÷3", dec.clone())
+        assert p1000.ok
+        assert format_value(p1000.val, 0u32, 6u32, false, false, 10u32) == "333.333333"
+
+        // Echo normalization.
+        assert normalize_echo("1234+0", true) == "1,234+0"
+        assert normalize_echo("1234+0", false) == "1234+0"
+        assert normalize_echo("1000÷3", true) == "1,000÷3"
+        assert normalize_echo("2+3*4", false) == "2+3×4"
+        assert normalize_echo("10/4", false) == "10÷4"
+        assert normalize_echo("10-4-3", false) == "10−4−3"
+        assert normalize_echo("2^3^2", false) == "2^3^2"
+        assert normalize_echo("5³+4⁻¹", false) == "5³+4⁻¹"
+        assert normalize_echo(" 10 - 4 ", false) == " 10 − 4 "
+        assert normalize_echo("FF12+x2", true) == "FF12+x2"
+
+        // Errors + spans.
+        let ez = evaluate("1/0", dec.clone())
+        assert !ez.ok && ez.code == 2u32 && ez.es == 2u64 && ez.ee == 3u64
+        let e0 = evaluate("0/0", dec.clone())
+        assert !e0.ok && e0.code == 2u32
+        let em = evaluate("5 mod 0", dec.clone())
+        assert !em.ok && em.code == 2u32
+        let sq1 = evaluate("√√", dec.clone())
+        assert !sq1.ok && sq1.code == 1u32 && sq1.es == 3u64 && sq1.ee == 6u64
+        let sq2 = evaluate("∧2", dec.clone())
+        assert !sq2.ok && sq2.code == 1u32 && sq2.es == 0u64 && sq2.ee == 3u64
+        let sq3 = evaluate("∨2", dec.clone())
+        assert !sq3.ok && sq3.code == 1u32 && sq3.es == 0u64 && sq3.ee == 3u64
+        let sq4 = evaluate("⊻2", dec.clone())
+        assert !sq4.ok && sq4.code == 1u32 && sq4.es == 0u64 && sq4.ee == 3u64
+        let t90 = evaluate("tan(90)", dec.clone())
+        assert !t90.ok && t90.code == 3u32 && t90.es == 4u64 && t90.ee == 6u64
+        let radpi = Env { angle: 1u32 }
+        let tpi = evaluate("tan(pi/2)", radpi.clone())
+        assert !tpi.ok && tpi.code == 3u32
+        let t89 = evaluate("tan(89.999999999)", dec.clone())
+        assert t89.ok && format_value(t89.val, 0u32, 9u32, false, false, 10u32).starts_with("572957795")
+        let eparse = evaluate("65bswap", dec.clone())
+        assert !eparse.ok && eparse.code == 1u32 && eparse.es == 2u64 && eparse.ee == 7u64
+        let e_bad: Vec<str> = ["1E5", "1e5", "1.5e3", "10e+5", "5₃", "5twos", "2pi", "2(3)", "⌊2.5⌋", "", "1+"]
+        let bi: u64 = 0u64
+        while bi < e_bad.len() {
+            let rr = evaluate(e_bad[bi].clone(), dec.clone())
+            assert !rr.ok && rr.code == 1u32
+            bi += 1u64
+        }
+        let uy = evaluate("y", dec.clone())
+        assert !uy.ok && uy.code == 4u32 && uy.es == 0u64 && uy.ee == 1u64
+        let uph = evaluate("phi", dec.clone())
+        assert !uph.ok && (uph.code == 4u32 || uph.code == 1u32)
+        let ar_round = evaluate("round(2.567;2)", dec.clone())
+        assert !ar_round.ok && ar_round.code == 6u32
+        let ar_sqrt = evaluate("sqrt(1;2)", dec.clone())
+        assert !ar_sqrt.ok && ar_sqrt.code == 6u32
+        let uf = evaluate("nosuchfn(1)", dec.clone())
+        assert !uf.ok && uf.code == 5u32
+        let ar_stdev = evaluate("stdev(5)", dec.clone())
+        assert !ar_stdev.ok && ar_stdev.code == 6u32
+        let g1 = evaluate("12∧2.5", dec.clone())
+        assert !g1.ok && g1.code == 8u32
+        let g2 = evaluate("sqrt(−1)∧1", dec.clone())
+        assert !g2.ok && g2.code == 8u32
+        let g3 = evaluate("ln(0)", dec.clone())
+        assert !g3.ok && g3.code == 7u32
+        let g4 = evaluate("asin(2)", dec.clone())
+        assert !g4.ok && g4.code == 7u32
+        let g5 = evaluate("(-2)!", dec.clone())
+        assert !g5.ok && g5.code == 7u32
+        let g6 = evaluate("(0-3)!", dec.clone())
+        assert !g6.ok && g6.code == 7u32
+        let deep_ok = evaluate("((((5))))", dec.clone())
+        assert deep_ok.ok
+
+        // Parse value text.
+        let pv1 = parse_value_text("123", 10u32)
+        assert pv1 != 0i64 && format_value(pv1, 0u32, 9u32, false, false, 10u32) == "123"
+        let pv2 = parse_value_text(" -12.5 ", 10u32)
+        assert pv2 != 0i64 && format_value(pv2, 0u32, 9u32, false, false, 10u32) == "−12.5"
+        let pv3 = parse_value_text("FF", 16u32)
+        assert pv3 != 0i64 && format_value(pv3, 0u32, 9u32, false, false, 10u32) == "255"
+        let pv4 = parse_value_text("1010.1", 2u32)
+        assert pv4 != 0i64 && format_value(pv4, 0u32, 9u32, false, false, 10u32) == "10.5"
+        assert parse_value_text("-e.5", 10u32) == 0i64
+        assert parse_value_text("", 10u32) == 0i64
+        assert parse_value_text("abc", 10u32) == 0i64
+        assert parse_value_text("1.2.3", 10u32) == 0i64
+        assert parse_value_text("1010.12", 2u32) == 0i64
+    }
+}
+
+test "engine_reference_complex_serialization_and_functions" {
+    provide { Num } {
+        let env = Env {}
+        let negbase = evaluate("(-8)^(1÷3)", env.clone())
+        assert negbase.ok
+        let re = Num.re(negbase.val)
+        let im = Num.im(negbase.val)
+        assert format_value(re, 0u32, 9u32, false, false, 10u32) == "1"
+        assert format_value(im, 0u32, 9u32, false, false, 10u32) == "1.732050808"
+
+        let expi = evaluate("exp(i*pi)", env.clone())
+        assert expi.ok
+        assert format_value(expi.val, 0u32, 9u32, false, false, 10u32).starts_with("−1")
+
+        let argi = evaluate("arg(i)", env.clone())
+        assert argi.ok
+        assert format_value(argi.val, 0u32, 9u32, false, false, 10u32) == "1.570796327"
+
+        // rand range + freshness.
+        let ra = evaluate("rand", env.clone())
+        let rb = evaluate("rand", env.clone())
+        assert ra.ok && rb.ok
+        let sa = format_value(ra.val, 0u32, 9u32, false, false, 10u32)
+        let sb = format_value(rb.val, 0u32, 9u32, false, false, 10u32)
+        assert sa.starts_with("0.")
+        assert sa != "0.000000000" && sa != "1"
+        assert Num.cmp(ra.val, rb.val) != 0i32
+
+        // Compact serialization round-trips.
+        let exprs: Vec<str> = ["1÷3", "-7", "sqrt(2)", "sqrt(-1)", "2^1024", "171!", "0", "0.5", "-1/3", "rand", "e^10", "tan(1)", "i", "1+2*i"]
+        let ci: u64 = 0u64
+        while ci < exprs.len() {
+            let ev = evaluate(exprs[ci].clone(), env.clone())
+            assert ev.ok
+            let compact = to_compact(ev.val)
+            let back = from_compact(compact.clone())
+            assert back != 0i64
+            let s1 = format_value(ev.val, 0u32, 9u32, false, false, 10u32)
+            let s2 = format_value(back, 0u32, 9u32, false, false, 10u32)
+            assert s1 == s2
+            ci += 1u64
+        }
+
+        // User-defined functions.
+        let d1 = evaluate("double(x)=x*2 @ Doubles its argument", env.clone())
+        assert d1.ok && format_value(d1.val, 0u32, 9u32, false, false, 10u32) == "double(x) defined"
+        assert d1.env.funcs.len() == 1u64
+        assert d1.env.funcs[0u64].description == "Doubles its argument"
+        let c1 = evaluate("double(5)", d1.env.clone())
+        assert c1.ok && format_value(c1.val, 0u32, 9u32, false, false, 10u32) == "10"
+        let c2 = evaluate("double(_)", c1.env.clone())
+        assert c2.ok && format_value(c2.val, 0u32, 9u32, false, false, 10u32) == "20"
+        let h1 = evaluate("hyp(a;b)=sqrt(a^2+b^2)", env.clone())
+        assert h1.ok && format_value(h1.val, 0u32, 9u32, false, false, 10u32) == "hyp(a; b) defined"
+        let h2 = evaluate("hyp(3;4)", h1.env.clone())
+        assert h2.ok && format_value(h2.val, 0u32, 9u32, false, false, 10u32) == "5"
+        let hb1 = evaluate("hyp(3)", h1.env.clone())
+        assert !hb1.ok && hb1.code == 6u32
+        let hb2 = evaluate("hyp(3;4;5)", h1.env.clone())
+        assert !hb2.ok && hb2.code == 6u32
+        let envx = Env { vars: [("x", new_int("100"))] }
+        let f1 = evaluate("f(x)=x+1", envx.clone())
+        assert f1.ok
+        let f2 = evaluate("f(5)", f1.env.clone())
+        assert f2.ok && format_value(f2.val, 0u32, 9u32, false, false, 10u32) == "6"
+        let f3 = evaluate("x", f2.env.clone())
+        assert f3.ok && format_value(f3.val, 0u32, 9u32, false, false, 10u32) == "100"
+        let l1 = evaluate("loop(n)=loop(n)", env.clone())
+        assert l1.ok
+        let l2 = evaluate("loop(1)", l1.env.clone())
+        assert !l2.ok && l2.code == 7u32
+        let si = evaluate("SimpleInterest(p;r;t)=p*r*t @ Simple Interest, 3 args!", env.clone())
+        assert si.ok && format_value(si.val, 0u32, 9u32, false, false, 10u32) == "simpleinterest(p; r; t) defined"
+        assert si.env.funcs[0u64].description == "Simple Interest, 3 args!"
+        let si2 = evaluate("SimpleInterest(100;0.05;2)", si.env.clone())
+        assert si2.ok && format_value(si2.val, 0u32, 9u32, false, false, 10u32) == "10"
+
+        // Case-insensitive variable lookup/redefinition.
+        let v1 = evaluate("x=5", env.clone())
+        let v2 = evaluate("X+1", v1.env.clone())
+        assert v2.ok && format_value(v2.val, 0u32, 9u32, false, false, 10u32) == "6"
+        let v3 = evaluate("x=7", v2.env.clone())
+        let v4 = evaluate("x*2", v3.env.clone())
+        assert v4.ok && format_value(v4.val, 0u32, 9u32, false, false, 10u32) == "14"
+
+        // Glyph constants.
+        let q1 = evaluate("е", env.clone())
+        let q2 = evaluate("q", env.clone())
+        assert q1.ok && q2.ok && Num.cmp(q1.val, q2.val) == 0i32
+        let na1 = evaluate("Nᴀ", env.clone())
+        let na2 = evaluate("NA", env.clone())
+        assert na1.ok && na2.ok && Num.cmp(na1.val, na2.val) == 0i32
+    }
+}

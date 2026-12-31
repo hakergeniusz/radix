@@ -1294,20 +1294,13 @@ priv fn redo_entry(mut s: State) -> i64 {
 }
 
 priv fn detect_lang() -> u32 needs { std.sys.Env } {
-    let v = std.sys.Env.var_non_empty("RADIX_LANG")
-    if v is .Some(code) { return lang_from_code(code) }
-    let l = std.sys.Env.var_non_empty("LANGUAGE")
-    if l is .Some(list) {
-        let first = list.split(":")[0u64].clone()
-        if !first.is_empty() { return lang_from_code(first) }
-    }
-    let a = std.sys.Env.var_non_empty("LC_ALL")
-    if a is .Some(code) { return lang_from_code(code) }
-    let m = std.sys.Env.var_non_empty("LC_MESSAGES")
-    if m is .Some(code) { return lang_from_code(code) }
-    let g = std.sys.Env.var_non_empty("LANG")
-    if g is .Some(code) { return lang_from_code(code) }
-    0u32
+    choose_lang(
+        std.sys.Env.var_non_empty("RADIX_LANG"),
+        std.sys.Env.var_non_empty("LANGUAGE"),
+        std.sys.Env.var_non_empty("LC_ALL"),
+        std.sys.Env.var_non_empty("LC_MESSAGES"),
+        std.sys.Env.var_non_empty("LANG"),
+    )
 }
 
 pub fn State.init() -> State needs { std.sys.Fs, std.sys.Env, Num } {
@@ -1328,7 +1321,7 @@ pub fn State.init() -> State needs { std.sys.Fs, std.sys.Env, Num } {
     let defaults = category_defaults(saved.conv_cat)
     st.conv_from = defaults.0
     st.conv_to = defaults.1
-    if saved.conv_units.len() >= 2u64 {
+    if saved.conv_units.len() == 2u64 {
         st.conv_from = saved.conv_units[0u64].clone()
         st.conv_to = saved.conv_units[1u64].clone()
     }
@@ -3033,7 +3026,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                             let res = calculate_formula(s.lang, fid, vals)
                             if res.ok {
                                 clear_edit_stacks(mut s)
-                                s.entry = format_formula_result(res.val)
+                                s.entry = format_formula_result_prefs(res.val, s.decimals, s.trailing, s.group)
                                 s.after_result = true
                                 s.result = ""
                                 s.dialog_kind = 0u32
@@ -3375,7 +3368,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
             let res = calculate_formula(s.lang, s.dialog_id.clone(), s.dialog_values.clone())
             if res.ok {
                 clear_edit_stacks(mut s)
-                s.entry = format_formula_result(res.val)
+                s.entry = format_formula_result_prefs(res.val, s.decimals, s.trailing, s.group)
                 s.after_result = true
                 s.result = ""
                 s.dialog_kind = 0u32
