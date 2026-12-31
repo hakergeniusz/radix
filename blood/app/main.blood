@@ -236,6 +236,9 @@ pub extern service RadixSys {
     fn open_conv(kind: i32) = "blood_radix_open_conv"
     fn take_conv_pick(out: [u8]) -> i64 = "blood_radix_take_conv_pick"
     fn request_caret(pos: i64, nonce: u64) = "blood_radix_request_caret"
+    fn calc_edit_state(out: [u8]) -> i64 = "blood_radix_calc_edit_state"
+    fn conv_edit_state(hint: i32, out: [u8]) -> i64 = "blood_radix_conv_edit_state"
+    fn request_conv_caret(row: i32, pos: i64, nonce: u64) = "blood_radix_request_conv_caret"
     fn set_input_modes(super_mode: i32, sub_mode: i32) = "blood_radix_set_input_modes"
 }
 
@@ -1137,13 +1140,56 @@ priv fn record_edit_diff(mut s: State, old: str, new: str) {
     s.redo_stack.clear()
 }
 
+/// Current GtkEntry caret/selection (char offsets) for the calc entry.
+/// Falls back to the end of `fallback_text` when the native entry is not
+/// available (headless tests / screenshot mode).
+priv fn calc_edit_query(fallback_text: str) -> (u64, u64, u64) needs { RadixSys } {
+    let buf: [u8] = [0u8; 64u64]
+    let n = RadixSys.calc_edit_state(buf)
+    if n > 0i64 {
+        let payload = take_fixed_payload(buf, n)
+        let parts = payload.split("\t")
+        if parts.len() >= 3u64 {
+            let c = ui_parse_index(parts[0u64].clone(), 0u64)
+            let s = ui_parse_index(parts[1u64].clone(), 0u64)
+            let e = ui_parse_index(parts[2u64].clone(), 0u64)
+            return (c, s, e)
+        }
+    }
+    (char_count(fallback_text), 0u64, 0u64)
+}
+
+/// Insert `token` into the calc entry at the caret/selection as exact
+/// EditOp(s): selection replacement records Delete then Insert, a plain
+/// caret insertion records Insert. Returns the caret offset after insertion.
+priv fn calc_insert_at(
+    mut s: State, token: str, caret: u64, sel_start: u64, sel_end: u64,
+) -> u64 {
+    let old = s.entry.clone()
+    let total = char_count(old)
+    let c_in = if caret > total { total } else { caret }
+    let s0 = if sel_start > total { total } else { sel_start }
+    let e0 = if sel_end > total { total } else { sel_end }
+    let ss = if s0 < e0 { s0 } else { e0 }
+    let ee = if s0 < e0 { e0 } else { s0 }
+    let text = old
+    let at = c_in
+    if ss != ee {
+        let deleted = slice_chars(text, ss, ee)
+        record_edit_op(mut s, EditOp.Delete { pos: ss, text: deleted })
+        text = delete_chars(text, ss, ee - ss)
+        at = ss
+    }
+    record_edit_op(mut s, EditOp.Insert { pos: at, text: token.clone() })
+    s.entry = insert_at_char(text, at, token)
+    s.after_result = false
+    at + char_count(token.clone())
+}
+
 /// Insert a token at the end of the calc entry as one Insert EditOp.
 priv fn insert_calc_token(mut s: State, token: str) {
-    let old = s.entry.clone()
-    let pos = char_count(old)
-    s.entry.push(token.clone())
-    record_edit_op(mut s, EditOp.Insert { pos: pos, text: token.clone() })
-    s.after_result = false
+    let end = char_count(s.entry.clone())
+    let _ = calc_insert_at(mut s, token, end, 0u64, 0u64)
 }
 
 /// Character vector for caret-offset math (GtkEntry positions are chars).
@@ -1484,7 +1530,7 @@ pub fn pair_token_expansion(token: str) -> str {
     token.clone()
 }
 
-priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
+priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num, RadixSys } {
     if s.mode == 4u32 {
         update_conversion(mut s)
         return
@@ -1507,6 +1553,9 @@ priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
     s.result = ""
     s.entry = out.clone()
     s.after_result = true
+    let end_pos = char_count(out.clone())
+    s.caret_nonce += 1u64
+    RadixSys.request_caret(end_pos.to_i64(), s.caret_nonce)
     clear_edit_stacks(mut s)
     // Chronological order (oldest first), matching the reference and the
     // shared state.json history schema; the view anchors the newest row at
@@ -1537,14 +1586,17 @@ priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
 priv fn update_conversion(mut s: State) needs { Num } {
     let src = conv_source_row_of(s)
     let tgt = 1u32 - src
+    // Reference ConversionPane::recompute hardcodes 9 decimals, no trailing
+    // zeroes, no grouping for live target values (src/convert.rs); the
+    // decimals/trailing/grouping preferences only re-render history rows.
     let out = conv_recompute(
         s.conv_cat,
         conv_unit(s, src),
         conv_unit(s, tgt),
         conv_text(s, src),
-        s.decimals,
-        s.trailing,
-        s.group,
+        9u32,
+        false,
+        false,
         s.rates.clone(),
     )
     conv_set_text(mut s, tgt, out)
@@ -1559,32 +1611,135 @@ priv fn pop_last_char(text: str) -> str {
     text[0u64..cut].clone()
 }
 
-/// Keypad digit/dot insertion into the active conversion row. A digit
-/// replaces a lone "0" (docs/06 §7 / E091); the edited row becomes source.
-priv fn conv_key(mut s: State, token: str) needs { Num } {
-    let row = conv_active_row_of(s)
-    let old = conv_text(s, row)
-    let is_digit = token.len() == 1u64 && token.byte(0u64) >= 48u8 && token.byte(0u64) <= 57u8
-    let next = if old == "0" && is_digit { token.clone() } else { "${old}${token}" }
-    conv_set_text(mut s, row, next)
-    s.conv_source = row
-    update_conversion(mut s)
+/// Query the native conversion entry that currently owns the caret (or the
+/// last-focused one) with its char-offset caret and selection. Falls back to
+/// the end of `fallback_text` for `row_hint` when no GTK entry exists.
+priv fn conv_edit_query_row(row_hint: u32, fallback_text: str)
+    -> (u32, u64, u64, u64) needs { RadixSys } {
+    let buf: [u8] = [0u8; 64u64]
+    let n = RadixSys.conv_edit_state(row_hint.to_i32(), buf)
+    if n > 0i64 {
+        let payload = take_fixed_payload(buf, n)
+        let parts = payload.split("\t")
+        if parts.len() >= 4u64 {
+            let rv = ui_parse_index(parts[0u64].clone(), row_hint.to_u64())
+            let row = if rv == 1u64 { 1u32 } else { 0u32 }
+            let caret = ui_parse_index(parts[1u64].clone(), 0u64)
+            let ss = ui_parse_index(parts[2u64].clone(), 0u64)
+            let se = ui_parse_index(parts[3u64].clone(), 0u64)
+            return (row, caret, ss, se)
+        }
+    }
+    (row_hint, char_count(fallback_text), 0u64, 0u64)
 }
 
-/// Append the next DMS separator (° then ′ then ″) to the active row.
-priv fn conv_insert_dms(mut s: State) needs { Num } {
+priv fn conv_edit_query(s: State) -> (u32, u64, u64, u64) needs { RadixSys } {
+    let hint = conv_active_row_of(s)
+    conv_edit_query_row(hint, conv_text(s, hint))
+}
+
+/// Keypad digit/dot insertion at the parsed caret/selection of a conversion
+/// row. Both editable value rows participate; the edited row becomes source.
+priv fn conv_key_at(
+    mut s: State, token: str, row_hint: u32, caret: u64, sel_s: u64, sel_e: u64,
+) -> u64 needs { Num } {
+    let row = conv_row_of(row_hint)
+    let old = conv_text(s, row)
+    let ins = conv_insert_token(old, token, caret, sel_s, sel_e)
+    conv_set_text(mut s, row, ins.0)
+    s.conv_active = row
+    s.conv_source = row
+    s.result = ""
+    update_conversion(mut s)
+    ins.1
+}
+
+priv fn conv_key(mut s: State, token: str) needs { Num } {
     let row = conv_active_row_of(s)
+    let end = char_count(conv_text(s, row))
+    let _ = conv_key_at(mut s, token, row, end, 0u64, 0u64)
+}
+
+/// Insert the next DMS separator (° then ′ then ″) at the caret/selection.
+/// Returns the new caret offset, or -1 when all three glyphs already exist.
+priv fn conv_insert_dms_at(
+    mut s: State, row_hint: u32, caret: u64, sel_s: u64, sel_e: u64,
+) -> i64 needs { Num } {
+    let row = conv_row_of(row_hint)
     let t = conv_text(s, row)
     let glyph = if !t.contains("°") { "°" }
         else if !t.contains("′") { "′" }
         else if !t.contains("″") { "″" }
         else { "" }
-    if !glyph.is_empty() {
-        let next = "${t}${glyph}"
+    if glyph.is_empty() { return -1i64 }
+    let ins = conv_insert_token(t, glyph, caret, sel_s, sel_e)
+    conv_set_text(mut s, row, ins.0)
+    s.conv_source = row
+    s.conv_active = row
+    update_conversion(mut s)
+    ins.1.to_i64()
+}
+
+priv fn conv_insert_dms(mut s: State) needs { Num } {
+    let row = conv_active_row_of(s)
+    let end = char_count(conv_text(s, row))
+    let _ = conv_insert_dms_at(mut s, row, end, 0u64, 0u64)
+}
+
+/// Backspace in the caret row: delete the selection when active, otherwise
+/// the single character before the caret. Returns the new caret offset.
+priv fn conv_backspace_at(
+    mut s: State, row_hint: u32, caret: u64, sel_s: u64, sel_e: u64,
+) -> u64 needs { Num } {
+    let row = conv_row_of(row_hint)
+    let old = conv_text(s, row)
+    let total = char_count(old)
+    let c_in = if caret > total { total } else { caret }
+    let s0 = if sel_s > total { total } else { sel_s }
+    let e0 = if sel_e > total { total } else { sel_e }
+    let ss = if s0 < e0 { s0 } else { e0 }
+    let ee = if s0 < e0 { e0 } else { s0 }
+    let next = old.clone()
+    let nc = c_in
+    if ss != ee {
+        next = delete_chars(old, ss, ee - ss)
+        nc = ss
+    } else if c_in > 0u64 {
+        next = delete_chars(old, c_in - 1u64, 1u64)
+        nc = c_in - 1u64
+    }
+    if next != old {
         conv_set_text(mut s, row, next)
         s.conv_source = row
-        update_conversion(mut s)
+        s.conv_active = row
+        s.result = ""
     }
+    update_conversion(mut s)
+    nc
+}
+
+/// Temperature +/- toggle of the caret row's sign, preserving the caret
+/// relative to the original text (docs/06 §5).
+priv fn conv_toggle_sign_at(mut s: State, row_hint: u32, caret: u64) -> u64 needs { Num } {
+    let row = conv_row_of(row_hint)
+    let t = conv_text(s, row)
+    let old_len = char_count(t)
+    let c_in = if caret > old_len { old_len } else { caret }
+    let next = if t.starts_with("−") || t.starts_with("-") {
+        delete_chars(t, 0u64, 1u64)
+    } else {
+        "−${t}"
+    }
+    let new_len = char_count(next)
+    let nc_raw = if new_len > old_len && c_in > 0u64 { c_in + 1u64 }
+        else if new_len < old_len && c_in > 0u64 { c_in - 1u64 }
+        else { c_in }
+    let nc = if nc_raw > new_len { new_len } else { nc_raw }
+    conv_set_text(mut s, row, next)
+    s.conv_source = row
+    s.conv_active = row
+    update_conversion(mut s)
+    nc
 }
 
 fn open_formula(mut s: State, id: str) {
@@ -1620,6 +1775,8 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
             s.result = ""
             s.status = ""
             s.after_result = false
+            s.caret_nonce += 1u64
+            RadixSys.request_conv_caret(1i32, 1i64, s.caret_nonce)
         } else {
             // show_input("") replaces the buffer and clears the edit log.
             clear_edit_stacks(mut s)
@@ -1634,25 +1791,33 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
         }
     } else if action == "back" || action == "conv_bs" {
         if s.mode == 4u32 {
-            // Character-wise backspace on the caret's row (DMS glyphs are
-            // multi-byte); the edited row becomes source.
-            let row = conv_active_row_of(s)
-            let old = conv_text(s, row)
-            if !old.is_empty() {
-                conv_set_text(mut s, row, pop_last_char(old))
-                s.conv_source = row
-                s.conv_active = row
-            }
-            update_conversion(mut s)
+            // Backspace at the caret in the caret's conversion row (deletes a
+            // selection when active, otherwise one scalar).
+            let q = conv_edit_query(s)
+            let nc = conv_backspace_at(mut s, q.0, q.1, q.2, q.3)
+            s.caret_nonce += 1u64
+            RadixSys.request_conv_caret(q.0.to_i32(), nc.to_i64(), s.caret_nonce)
         } else {
             let old = s.entry.clone()
-            if !old.is_empty() {
-                let next = pop_last_char(old.clone())
-                let n = char_count(next.clone())
-                let total = char_count(old.clone())
-                let deleted = slice_chars(old, n, total)
-                s.entry = next
-                record_edit_op(mut s, EditOp.Delete { pos: n, text: deleted })
+            let q = calc_edit_query(old.clone())
+            let total = char_count(old.clone())
+            let c = if q.0 > total { total } else { q.0 }
+            let s0 = if q.1 > total { total } else { q.1 }
+            let e0 = if q.2 > total { total } else { q.2 }
+            let ss = if s0 < e0 { s0 } else { e0 }
+            let ee = if s0 < e0 { e0 } else { s0 }
+            if ss != ee {
+                let deleted = slice_chars(old, ss, ee)
+                record_edit_op(mut s, EditOp.Delete { pos: ss, text: deleted })
+                s.entry = delete_chars(old, ss, ee - ss)
+                s.caret_nonce += 1u64
+                RadixSys.request_caret(ss.to_i64(), s.caret_nonce)
+            } else if c > 0u64 {
+                let deleted = slice_chars(old, c - 1u64, c)
+                record_edit_op(mut s, EditOp.Delete { pos: c - 1u64, text: deleted })
+                s.entry = delete_chars(old, c - 1u64, 1u64)
+                s.caret_nonce += 1u64
+                RadixSys.request_caret((c - 1u64).to_i64(), s.caret_nonce)
             }
             s.after_result = false
         }
@@ -1692,26 +1857,25 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
         s.super_mode = false
     } else if action == "conv_swap" {
         conv_swap_units(mut s)
+        let top_pos = char_count(s.conv_top.clone())
+        s.caret_nonce += 1u64
+        RadixSys.request_conv_caret(0i32, top_pos.to_i64(), s.caret_nonce)
         persist_state(s)
     } else if action == "conv_slot" {
         if s.mode == 4u32 && s.conv_cat == 12u32 {
-            let row = conv_active_row_of(s)
-            let t = conv_text(s, row)
-            let next = if t.starts_with("−") {
-                t[3u64..t.len()].clone()
-            } else if t.starts_with("-") {
-                t[1u64..t.len()].clone()
-            } else {
-                "−${t}"
-            }
-            conv_set_text(mut s, row, next)
-            s.conv_source = row
-            s.conv_active = row
-            update_conversion(mut s)
+            let q = conv_edit_query(s)
+            let nc = conv_toggle_sign_at(mut s, q.0, q.1)
+            s.caret_nonce += 1u64
+            RadixSys.request_conv_caret(q.0.to_i32(), nc.to_i64(), s.caret_nonce)
         } else if s.mode == 4u32 && s.conv_cat == 2u32 {
             s.rates_open = true
         } else if s.mode == 4u32 && s.conv_cat == 0u32 {
-            conv_insert_dms(mut s)
+            let q = conv_edit_query(s)
+            let nc = conv_insert_dms_at(mut s, q.0, q.1, q.2, q.3)
+            if nc >= 0i64 {
+                s.caret_nonce += 1u64
+                RadixSys.request_conv_caret(q.0.to_i32(), nc, s.caret_nonce)
+            }
         }
     } else if action == "charcode" {
         open_charcode(mut s)
@@ -1725,6 +1889,10 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
         update_conversion(mut s)
         persist_state(s)
         native_resize(s.mode)
+        let src = conv_source_row_of(s)
+        let pos = char_count(conv_text(s, src))
+        s.caret_nonce += 1u64
+        RadixSys.request_conv_caret(src.to_i32(), pos.to_i64(), s.caret_nonce)
     } else if action == "fx" {
         if !s.native {
             s.dialog_kind = 6u32
@@ -2064,6 +2232,7 @@ priv fn draw_conversion(s: State, mut v: adw.app.View<Msg>) {
             v.vbox("conv_top", 8i32) { mut v =>
                 v.entry("conv_input", "0", s.conv_top.clone(), { text => .ConvEntry { row: 0u32, text: text.clone() } })
                 v.css("conv-value")
+                v.css("conv-value-0")
                 v.hexpand(true)
                 v.size_request(-1i32, 40i32)
                 v.button("conv_from_btn", "${s.conv_from}  ▾", .ConvOpen { kind: 1i32 })
@@ -2078,6 +2247,7 @@ priv fn draw_conversion(s: State, mut v: adw.app.View<Msg>) {
                 v.entry("conv_result", "0", s.conv_bottom.clone(), { text => .ConvEntry { row: 1u32, text: text.clone() } })
                 v.css("conv-value")
                 v.css("conv-target")
+                v.css("conv-value-1")
                 v.hexpand(true)
                 v.size_request(-1i32, 40i32)
                 v.button("conv_to_btn", "${s.conv_to}  ▾", .ConvOpen { kind: 2i32 })
@@ -2664,13 +2834,13 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
     match move msg {
         .Key { token } => {
             if s.mode == 4u32 {
-                // Conversion keypad has only digits/dot and its own zero rule.
-                conv_key(mut s, token.clone())
+                // Conversion keypad insertion at the caret/selection of either
+                // editable value row (never blind append).
+                let q = conv_edit_query(s)
+                let nc = conv_key_at(mut s, token.clone(), q.0, q.1, q.2, q.3)
+                s.caret_nonce += 1u64
+                RadixSys.request_conv_caret(q.0.to_i32(), nc.to_i64(), s.caret_nonce)
             } else {
-                let actual = if token == "( )" { "(" }
-                    else if token == "[ ]" { "[" }
-                    else if token == "| |" { "abs(" }
-                    else { token.clone() }
                 let fresh = s.after_result && is_fresh_token(token.clone())
                 let expanded = pair_token_expansion(token.clone())
                 let was_pair = expanded != token
@@ -2687,18 +2857,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                     clear_edit_stacks(mut s)
                     s.entry = mapped.clone()
                     s.after_result = false
-                } else {
-                    let old = s.entry.clone()
-                    let pos = char_count(old)
-                    s.entry.push(mapped.clone())
-                    record_edit_op(mut s, EditOp.Insert { pos: pos, text: mapped })
-                    s.after_result = false
-                }
-                if was_pair {
-                    let n = char_vec(s.entry.clone()).len()
-                    let pos = if n > 0u64 { (n - 1u64).to_i64() } else { 0i64 }
+                    let n = char_count(mapped.clone())
+                    let pos = if was_pair && n > 0u64 { n - 1u64 } else { n }
                     s.caret_nonce += 1u64
-                    RadixSys.request_caret(pos, s.caret_nonce)
+                    RadixSys.request_caret(pos.to_i64(), s.caret_nonce)
+                } else {
+                    let q = calc_edit_query(s.entry.clone())
+                    let nc = calc_insert_at(mut s, mapped.clone(), q.0, q.1, q.2)
+                    let caret_pos = if was_pair && nc > 0u64 { nc - 1u64 } else { nc }
+                    s.caret_nonce += 1u64
+                    RadixSys.request_caret(caret_pos.to_i64(), s.caret_nonce)
                 }
             }
         }
@@ -2755,7 +2923,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
         .OpenMenu => RadixSys.popup_main_menu(),
         .ConvEntry { row, text } => {
             if s.mode == 4u32 {
-                conv_entry_changed(mut s, row, text)
+                conv_entry_changed(mut s, row, text.clone())
+                let final_text = conv_text(s, row)
+                if final_text != text {
+                    // Blood normalized the native edit ('-' -> '−' or lone
+                    // '0' -> digit); restore the caret in the rewritten text.
+                    let q = conv_edit_query_row(row, text.clone())
+                    let adj = caret_after_conv_rewrite(text, final_text, q.1)
+                    s.caret_nonce += 1u64
+                    RadixSys.request_conv_caret(q.0.to_i32(), adj.to_i64(), s.caret_nonce)
+                }
             }
         }
         .EntryChanged { text } => {
@@ -2784,6 +2961,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                         // chunk alone without recording an undo entry.
                         clear_edit_stacks(mut s)
                         s.entry = inserted
+                        let pos = char_count(s.entry.clone())
+                        s.caret_nonce += 1u64
+                        RadixSys.request_caret(pos.to_i64(), s.caret_nonce)
                     } else {
                         record_edit_diff(mut s, old, text.clone())
                         s.entry = text.clone()
@@ -2801,7 +2981,13 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                 s.inverse = false
                 s.status = ""
                 refresh_pad(mut s)
-                if s.mode == 4u32 { update_conversion(mut s) }
+                if s.mode == 4u32 {
+                    update_conversion(mut s)
+                    let src = conv_source_row_of(s)
+                    let pos = char_count(conv_text(s, src))
+                    s.caret_nonce += 1u64
+                    RadixSys.request_conv_caret(src.to_i32(), pos.to_i64(), s.caret_nonce)
+                }
                 persist_state(s)
                 native_resize(s.mode)
             } else if action == "new-window" {
@@ -3004,7 +3190,13 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
             s.inverse = false
             s.status = ""
             refresh_pad(mut s)
-            if s.mode == 4u32 { update_conversion(mut s) }
+            if s.mode == 4u32 {
+                update_conversion(mut s)
+                let src = conv_source_row_of(s)
+                let pos = char_count(conv_text(s, src))
+                s.caret_nonce += 1u64
+                RadixSys.request_conv_caret(src.to_i32(), pos.to_i64(), s.caret_nonce)
+            }
             persist_state(s)
             native_resize(s.mode)
         }
@@ -3777,4 +3969,140 @@ test "conversion_state_roles_and_reset" {
         assert d.conv_source == 0u32
         assert d.conv_bottom == "12°0′0″"
     }
+}
+
+test "conversion_caret_and_selection_state" {
+    provide { Num } {
+        // Mid-text keypad insertion into the top row.
+        let s = State {}
+        conv_entry_changed(mut s, 0u32, "1234")
+        let nc = conv_key_at(mut s, "9", 0u32, 2u64, 0u64, 0u64)
+        assert s.conv_top == "12934" && nc == 3u64
+        assert s.conv_source == 0u32 && s.conv_active == 0u32
+
+        // Selection replacement in the bottom row (also flips source).
+        conv_entry_changed(mut s, 1u32, "12.34")
+        assert s.conv_source == 1u32
+        let nc2 = conv_key_at(mut s, "7", 1u32, 4u64, 1u64, 3u64)
+        assert s.conv_bottom == "1734" && nc2 == 2u64
+        assert s.conv_source == 1u32 && s.conv_active == 1u32
+
+        // Lone "0" is replaced only when the caret is at its end.
+        let z = State {}
+        let nz = conv_key_at(mut z, "5", 0u32, 1u64, 0u64, 0u64)
+        assert z.conv_top == "5" && nz == 1u64
+        let z2 = State {}
+        let nz2 = conv_key_at(mut z2, "5", 0u32, 0u64, 0u64, 0u64)
+        assert z2.conv_top == "50" && nz2 == 1u64
+
+        // DMS glyph insertion is caret/selection-aware too.
+        let d = State {}
+        conv_entry_changed(mut d, 0u32, "1234")
+        let nd = conv_insert_dms_at(mut d, 0u32, 2u64, 0u64, 0u64)
+        assert d.conv_top == "12°34" && nd == 3i64
+        let nd2 = conv_insert_dms_at(mut d, 0u32, 0u64, 0u64, 3u64)
+        assert d.conv_top == "′34" && nd2 == 1i64
+
+        // Backspace deletes selection or the scalar before the caret.
+        let b = State {}
+        conv_entry_changed(mut b, 0u32, "123")
+        let nb = conv_backspace_at(mut b, 0u32, 2u64, 0u64, 0u64)
+        assert b.conv_top == "13" && nb == 1u64
+        let nb2 = conv_backspace_at(mut b, 0u32, 2u64, 0u64, 2u64)
+        assert b.conv_top == "" && nb2 == 0u64
+
+        // Temperature +/- toggles the sign while keeping caret relative.
+        let t = State {}
+        conv_entry_changed(mut t, 0u32, "12")
+        let nt = conv_toggle_sign_at(mut t, 0u32, 2u64)
+        assert t.conv_top == "−12" && nt == 3u64
+        let nt2 = conv_toggle_sign_at(mut t, 0u32, 3u64)
+        assert t.conv_top == "12" && nt2 == 2u64
+    }
+}
+
+test "conversion_target_decimals_match_reference" {
+    provide { Num } {
+        // Reference ConversionPane::recompute hardcodes 9 decimals / no
+        // trailing zeroes / no grouping, independent of display prefs.
+        let s = State {}
+        s.conv_cat = 7u32
+        s.conv_from = "Kilometers"
+        s.conv_to = "Miles"
+        s.conv_top = "1"
+        s.conv_bottom = "0"
+        s.conv_source = 0u32
+        s.decimals = 2u32
+        s.trailing = true
+        s.group = true
+        update_conversion(mut s)
+        assert s.conv_bottom == "0.621371192"
+        // Conversion-expression history rows use the preferences instead.
+        let row = HistoryRow {
+            echo: "1 km in mi",
+            payload: "conv:0.621371192",
+            is_conv: true,
+            conv_value: 0.621371192,
+        }
+        assert history_row_text(row.clone(), 0u32, 2u32, true, true, 10u32) == "0.62"
+        let row2 = HistoryRow {
+            echo: "half",
+            payload: "conv:0.5",
+            is_conv: true,
+            conv_value: 0.5,
+        }
+        assert history_row_text(row2, 0u32, 2u32, true, true, 10u32) == "0.50"
+        // conv_recompute still honors explicit arguments (e.g. financial
+        // helper/test callers).
+        let empty: Vec<(str, f64)> = []
+        assert conv_recompute(12u32, "Celsius", "Fahrenheit", "0", 1u32, true, false, empty) == "32.0"
+    }
+}
+
+test "calc_pair_insertion_caret_and_edit_ops" {
+    // Selection replacement records Delete then Insert at the same offset,
+    // matching reference character-level EditOp undo/redo.
+    let s = State {}
+    s.entry = "abcdef"
+    let nc = calc_insert_at(mut s, "()", 4u64, 2u64, 4u64)
+    assert s.entry == "ab()ef" && nc == 4u64
+    assert s.undo_stack.len() == 2u64
+    assert s.undo_stack[0u64] == EditOp.Delete { pos: 2u64, text: "cd" }
+    assert s.undo_stack[1u64] == EditOp.Insert { pos: 2u64, text: "()" }
+    assert !s.after_result
+    let p1 = undo_entry(mut s)
+    assert s.entry == "abef" && p1 == 2i64
+    let p2 = undo_entry(mut s)
+    assert s.entry == "abcdef" && p2 == 4i64
+    let r1 = redo_entry(mut s)
+    assert s.entry == "abef" && r1 == 2i64
+    let r2 = redo_entry(mut s)
+    assert s.entry == "ab()ef" && r2 == 4i64
+    assert s.undo_stack.len() == 2u64 && s.redo_stack.is_empty()
+
+    // Mid-text pair insertion without selection: one Insert op and the pair
+    // button's caret_back=1 lands the caret between the brackets.
+    let t = State {}
+    t.entry = "1234"
+    let tnc = calc_insert_at(mut t, "[]", 2u64, 0u64, 0u64)
+    assert t.entry == "12[]34" && tnc == 4u64
+    assert t.undo_stack.len() == 1u64
+    assert t.undo_stack[0u64] == EditOp.Insert { pos: 2u64, text: "[]" }
+
+    let u = State {}
+    u.entry = "ab"
+    let unc = calc_insert_at(mut u, pair_token_expansion("( )"), 1u64, 0u64, 0u64)
+    let pair_caret = unc - 1u64
+    assert u.entry == "a()b" && pair_caret == 2u64
+    assert u.undo_stack[0u64] == EditOp.Insert { pos: 1u64, text: "()" }
+    assert undo_entry(mut u) == 1i64 && u.entry == "ab"
+    assert redo_entry(mut u) == 3i64 && u.entry == "a()b"
+
+    // UTF-8 scalar offsets for script/DMS tokens.
+    let v = State {}
+    v.entry = "1°2"
+    let vnc = calc_insert_at(mut v, "()", 2u64, 0u64, 0u64)
+    assert v.entry == "1°()2" && vnc == 4u64
+    assert v.undo_stack[0u64] == EditOp.Insert { pos: 2u64, text: "()" }
+    assert undo_entry(mut v) == 2i64 && v.entry == "1°2"
 }

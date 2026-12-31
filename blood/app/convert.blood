@@ -189,6 +189,17 @@ fn dms_parse_number(s: str) -> Option<f64> {
     .Some(v)
 }
 
+/// Unicode White_Space property (matches Rust `char::is_whitespace` in the
+/// reference DMS parser). Kept explicit because the arithmetic here works on
+/// scalar values rather than `char`.
+fn is_unicode_space(c: u64) -> bool {
+    if c <= 32u64 { return true }
+    if c == 133u64 || c == 160u64 || c == 5760u64 || c == 8192u64 { return true }
+    if c >= 8192u64 && c <= 8202u64 { return true }
+    if c == 8232u64 || c == 8233u64 || c == 8239u64 || c == 8287u64 || c == 12288u64 { return true }
+    false
+}
+
 /// Parse a DMS literal into decimal degrees, porting parse_angle_degrees in
 /// src/convert.rs. Glyphs are separators: number before ° is degrees, between
 /// ° and ′ minutes, between ′ and ″ seconds; a number after ″ is invalid.
@@ -242,9 +253,8 @@ pub fn angle_parse_degrees(text: str) -> Option<f64> {
             }
             slot = idx + 1u64
             if c == 8243u64 { after_sec = true }
-        } else if c <= 32u64 || c == 160u64 || c == 8199u64 || c == 8239u64
-            || c == 8232u64 || c == 8233u64 {
-            // whitespace
+        } else if is_unicode_space(c) {
+            // whitespace (Rust char::is_whitespace set)
         } else {
             return .None
         }
@@ -302,6 +312,53 @@ pub fn value_to_f64_15(h: i64) -> Option<f64> needs { Num } {
     let v = try { std.num.parse_f64(t)? }
         catch { std.Malformed { .. } => return .None }
     .Some(v)
+}
+
+/// Insert a conversion-row token at the caret (char offsets), replacing the
+/// selection when one is active. A digit typed into a lone "0" with the
+/// caret at the end replaces that zero (docs/06 §7 / E091). Returns the new
+/// text and the caret position after the inserted token.
+pub fn conv_insert_token(
+    text: str, token: str, caret: u64, sel_start: u64, sel_end: u64,
+) -> (str, u64) {
+    let total = char_count(text)
+    let c_in = if caret > total { total } else { caret }
+    let s0 = if sel_start > total { total } else { sel_start }
+    let e0 = if sel_end > total { total } else { sel_end }
+    let ss = if s0 < e0 { s0 } else { e0 }
+    let ee = if s0 < e0 { e0 } else { s0 }
+    let had_sel = ss != ee
+    let base = text.clone()
+    let at = c_in
+    if had_sel {
+        base = delete_chars(base, ss, ee - ss)
+        at = ss
+    }
+    let is_digit = !token.is_empty() && token.byte(0u64) >= 48u8 && token.byte(0u64) <= 57u8
+    let at2 = at
+    if !had_sel && base == "0" && at2 == 1u64 && is_digit {
+        base = ""
+        at2 = 0u64
+    }
+    let out = insert_at_char(base, at2, token)
+    (out, at2 + char_count(token))
+}
+
+/// Adjust a caret offset across the normalization Blood applies to a
+/// conversion row edit (ASCII '-' -> U+2212 is length-preserving; the lone
+/// "0" -> digit rule removes the leading zero). `native` is the text the
+/// GtkEntry produced and `final_text` the text stored in Blood state.
+pub fn caret_after_conv_rewrite(native: str, final_text: str, caret: u64) -> u64 {
+    let nat_len = char_count(native)
+    let fin_len = char_count(final_text)
+    let c = if caret > nat_len { nat_len } else { caret }
+    if nat_len == fin_len { return c }
+    if nat_len == fin_len + 1u64 && final_text == slice_chars(native, 1u64, nat_len) {
+        if c == 0u64 { return 0u64 }
+        let adj = c - 1u64
+        return if adj > fin_len { fin_len } else { adj }
+    }
+    if c > fin_len { fin_len } else { c }
 }
 
 /// Whether the conversion source row parses for the category/unit
@@ -481,11 +538,133 @@ test "conversion_f64_parse_edges" {
     assert parse_f64_text(".5") == .Some(0.5)
     assert parse_f64_text("1.") == .Some(1.0)
     assert parse_f64_text("1e3") == .Some(1000.0)
+    assert parse_f64_text("1E3") == .Some(1000.0)
+    assert parse_f64_text("+1") == .Some(1.0)
+    assert parse_f64_text("1e-3") == .Some(0.001)
+    assert parse_f64_text("-0") == .Some(-0.0)
     assert parse_f64_text(" 1") is .None
     assert parse_f64_text("1 ") is .None
     assert parse_f64_text("") is .None
     assert parse_f64_text("abc") is .None
+    assert parse_f64_text("1_000") is .None
     let empty: Vec<(str, f64)> = []
     assert conv_recompute(12u32, "Celsius", "Fahrenheit", "", 9u32, false, false, empty.clone()) == "Error"
     }
+}
+
+test "conversion_temperature_new_base_and_unit_vectors" {
+    provide { Num } {
+        let empty: Vec<(str, f64)> = []
+        // Temperature affine battery across all four scales.
+        assert conv_recompute(12u32, "Celsius", "Kelvin", "0", 9u32, false, false, empty.clone()) == "273.15"
+        assert conv_recompute(12u32, "Celsius", "Kelvin", "100", 9u32, false, false, empty.clone()) == "373.15"
+        assert conv_recompute(12u32, "Celsius", "Rankine", "0", 9u32, false, false, empty.clone()) == "491.67"
+        assert conv_recompute(12u32, "Fahrenheit", "Celsius", "32", 9u32, false, false, empty.clone()) == "0"
+        assert conv_recompute(12u32, "Fahrenheit", "Celsius", "212", 9u32, false, false, empty.clone()) == "100"
+        assert conv_recompute(12u32, "Fahrenheit", "Celsius", "−40", 9u32, false, false, empty.clone()) == "−40"
+        assert conv_recompute(12u32, "Fahrenheit", "Kelvin", "32", 9u32, false, false, empty.clone()) == "273.15"
+        assert conv_recompute(12u32, "Fahrenheit", "Kelvin", "212", 9u32, false, false, empty.clone()) == "373.15"
+        assert conv_recompute(12u32, "Kelvin", "Celsius", "0", 9u32, false, false, empty.clone()) == "−273.15"
+        assert conv_recompute(12u32, "Kelvin", "Fahrenheit", "0", 9u32, false, false, empty.clone()) == "−459.67"
+        assert conv_recompute(12u32, "Kelvin", "Fahrenheit", "273.15", 9u32, false, false, empty.clone()) == "32"
+        assert conv_recompute(12u32, "Kelvin", "Rankine", "273.15", 9u32, false, false, empty.clone()) == "491.67"
+        assert conv_recompute(12u32, "Rankine", "Kelvin", "491.67", 9u32, false, false, empty.clone()) == "273.15"
+        assert conv_recompute(12u32, "Rankine", "Celsius", "0", 9u32, false, false, empty.clone()) == "−273.15"
+        assert conv_recompute(12u32, "Rankine", "Fahrenheit", "0", 9u32, false, false, empty.clone()) == "−459.67"
+        assert conv_source_parseable(12u32, "Celsius", "-0")
+        assert conv_source_parseable(12u32, "Celsius", " 1") == false
+        // Number Base: zero, negatives, fractions, hex case, invalid input.
+        assert conv_recompute(9u32, "Decimal", "Binary", "0", 9u32, false, false, empty.clone()) == "0"
+        assert conv_recompute(9u32, "Binary", "Decimal", "0", 9u32, false, false, empty.clone()) == "0"
+        assert conv_recompute(9u32, "Decimal", "Hexadecimal", "255", 9u32, false, false, empty.clone()) == "FF"
+        assert conv_recompute(9u32, "Decimal", "Hexadecimal", "−26.85", 9u32, false, false, empty.clone()) == "−1A.D9999999A"
+        assert conv_recompute(9u32, "Hexadecimal", "Decimal", "ff", 9u32, false, false, empty.clone()) == "255"
+        assert conv_recompute(9u32, "Octal", "Decimal", "777", 9u32, false, false, empty.clone()) == "511"
+        assert conv_recompute(9u32, "Decimal", "Binary", "0.5", 9u32, false, false, empty.clone()) == "0.1"
+        assert conv_recompute(9u32, "Binary", "Decimal", "0.1", 9u32, false, false, empty.clone()) == "0.5"
+        assert conv_recompute(9u32, "Decimal", "Binary", "-1", 9u32, false, false, empty.clone()) == "−1"
+        assert conv_recompute(9u32, "Hexadecimal", "Decimal", "G", 9u32, false, false, empty.clone()) == "Error"
+        assert conv_recompute(9u32, "Decimal", "Binary", "1.2.3", 9u32, false, false, empty.clone()) == "Error"
+        assert conv_recompute(9u32, "Binary", "Decimal", "−", 9u32, false, false, empty.clone()) == "Error"
+        assert conv_source_parseable(9u32, "Decimal", "0")
+        assert conv_source_parseable(9u32, "Hexadecimal", "ff")
+        assert !conv_source_parseable(9u32, "Decimal", "-e.5")
+        // Unit tables: docs/06 vectors plus large plain/scientific boundaries.
+        assert conv_recompute(7u32, "Miles", "Kilometers", "1", 9u32, false, false, empty.clone()) == "1.609344"
+        assert conv_recompute(7u32, "Inches", "Centimeters", "1", 9u32, false, false, empty.clone()) == "2.54"
+        assert conv_recompute(7u32, "Parsecs", "Fathoms", "1", 9u32, false, false, empty.clone()) == "1.687281277×10¹⁶"
+        assert conv_recompute(7u32, "Light Years", "Meters", "1", 9u32, false, false, empty.clone()) == "9.4607×10¹⁵"
+        assert conv_recompute(7u32, "Astronomical Units", "Kilometers", "1", 9u32, false, false, empty.clone()) == "149597870.699999988"
+        assert conv_recompute(4u32, "Days", "Seconds", "100000", 9u32, false, false, empty.clone()) == "8640000000"
+        assert conv_recompute(4u32, "Years", "Days", "100", 9u32, false, false, empty.clone()) == "36524.25"
+        assert conv_recompute(8u32, "Pounds", "Kilograms", "1", 9u32, false, false, empty.clone()) == "0.45359237"
+        assert conv_recompute(1u32, "Acres", "Square Meters", "1", 9u32, false, false, empty.clone()) == "4046.8564224"
+        assert conv_recompute(13u32, "Gallons", "Liters", "1", 9u32, false, false, empty.clone()) == "3.785411784"
+        assert conv_recompute(10u32, "Atmospheres", "Pascals", "1", 9u32, false, false, empty.clone()) == "101325"
+        assert conv_recompute(3u32, "Kibibytes", "Bytes", "1", 9u32, false, false, empty.clone()) == "1024"
+        assert conv_recompute(6u32, "Megahertz", "Hertz", "1", 9u32, false, false, empty.clone()) == "1000000"
+        assert conv_recompute(11u32, "Miles per Hour", "Kilometers per Hour", "60", 9u32, false, false, empty.clone()) == "96.56064"
+        // Currency conversion is same-rate exact for USD -> USD.
+        assert conv_recompute(2u32, "US Dollar", "US Dollar", "123.456", 9u32, false, false, empty.clone()) == "123.456"
+        assert conv_source_parseable(2u32, "US Dollar", "1e3")
+        assert !conv_source_parseable(2u32, "US Dollar", " 1")
+    }
+}
+
+test "conversion_angle_dms_whitespace_and_render_edges" {
+    provide { Num } {
+        let empty: Vec<(str, f64)> = []
+        // Unicode whitespace between DMS parts (Rust char::is_whitespace).
+        assert angle_parse_degrees(" 12° 30′　15″ ") == .Some(12.504166666666666)
+        assert angle_parse_degrees("−1°30′") == .Some(-1.5)
+        assert angle_parse_degrees("1°2") == .Some(1.0 + 2.0 / 60.0)
+        assert angle_parse_degrees("1°2°3") is .None
+        assert angle_parse_degrees("1′2′") is .None
+        assert angle_parse_degrees("12°30′15″4″") == .Some(12.504166666666666)
+        assert angle_parse_degrees("0°′12.5″") == .Some(12.5 / 3600.0)
+        assert angle_parse_degrees("") == .Some(0.0)
+        assert angle_render_dms(-1.5002777777777778) == "−1°30′1″"
+        assert angle_render_dms(0.5 / 3600.0) == "0°0′1″"
+        // Degree/radian/grad conversion vectors.
+        assert conv_recompute(0u32, "Degrees (Decimal)", "Radians", "180", 9u32, false, false, empty.clone()).starts_with("3.14159265")
+        assert conv_recompute(0u32, "Radians", "Degrees (Decimal)", "1", 9u32, false, false, empty.clone()).starts_with("57.29577951")
+        assert conv_recompute(0u32, "Gradians", "Degrees (Decimal)", "100", 9u32, false, false, empty.clone()) == "90"
+        assert conv_recompute(0u32, "Degrees (Decimal)", "Degrees (D°M'S\")", "12.5", 9u32, false, false, empty.clone()) == "12°30′0″"
+        assert conv_recompute(0u32, "Degrees (D°M'S\")", "Degrees (Decimal)", "12°30′0″", 9u32, false, false, empty.clone()) == "12.5"
+        assert conv_recompute(0u32, "Degrees (D°M'S\")", "Degrees (Decimal)", "12.5", 9u32, false, false, empty.clone()) == "12.5"
+        assert conv_recompute(0u32, "Radians", "Degrees (Decimal)", "12.5°", 9u32, false, false, empty.clone()) == "12.5"
+        // Source parseability: DMS grammar and bare literals.
+        assert conv_source_parseable(0u32, "Degrees (Decimal)", "12°30′15″")
+        assert conv_source_parseable(0u32, "Degrees (Decimal)", " 12.5 ")
+        assert !conv_source_parseable(0u32, "Degrees (Decimal)", "0°′″12.5")
+        assert !conv_source_parseable(0u32, "Degrees (Decimal)", "12°30′15″4")
+    }
+}
+
+test "conversion_insert_token_caret_and_selection" {
+    // Mid-text insertion into either editable row, selection replacement,
+    // lone-zero rule, and caret offsets (UTF-8 scalar positions).
+    let a = conv_insert_token("123", "4", 1u64, 0u64, 0u64)
+    assert a.0 == "1423" && a.1 == 2u64
+    let b = conv_insert_token("12.5", ".", 4u64, 0u64, 0u64)
+    assert b.0 == "12.5." && b.1 == 5u64
+    let c = conv_insert_token("abcdef", "9", 2u64, 2u64, 5u64)
+    assert c.0 == "ab9f" && c.1 == 3u64
+    let d = conv_insert_token("0", "5", 1u64, 0u64, 0u64)
+    assert d.0 == "5" && d.1 == 1u64
+    let e = conv_insert_token("0", "5", 0u64, 0u64, 0u64)
+    assert e.0 == "50" && e.1 == 1u64
+    let f = conv_insert_token("12°", "′", 1u64, 0u64, 0u64)
+    assert f.0 == "1′2°" && f.1 == 2u64
+    // Clamped out-of-range positions/selections.
+    let g = conv_insert_token("12", "3", 99u64, 0u64, 0u64)
+    assert g.0 == "123" && g.1 == 3u64
+    let h = conv_insert_token("12", "3", 0u64, 1u64, 99u64)
+    assert h.0 == "13" && h.1 == 2u64
+    // Caret after normalization rewrites ('-' -> '−' same length; lone zero
+    // removal shifts a trailing caret back by one).
+    assert caret_after_conv_rewrite("12-", "12−", 3u64) == 3u64
+    assert caret_after_conv_rewrite("05", "5", 2u64) == 1u64
+    assert caret_after_conv_rewrite("05", "5", 0u64) == 0u64
+    assert caret_after_conv_rewrite("bad", "bad", 99u64) == 3u64
 }

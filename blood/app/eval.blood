@@ -985,6 +985,10 @@ test "engine_math_fixes_and_chaos" {
             ("2+3", "5"),
             ("2+2+1", "6"),
             ("1+2+2", "5"),
+            ("1+1+1", "4"),
+            ("2.0+2.0", "5"),
+            ("2+2%", "2.04"),
+            ("100+10%", "110"),
             ("2+2.1", "4.1"),
             ("2+2*i", "2+2i"),
         ]
@@ -995,6 +999,10 @@ test "engine_math_fixes_and_chaos" {
             assert format_value(r.val, 0u32, 9u32, false, false, 10u32) == checks[i].1
             i += 1u64
         }
+        // Math fixes apply to addition/division only; modulo-by-zero and other
+        // operations keep their normal errors.
+        let modzero = evaluate("5 mod 0", fixed)
+        assert !modzero.ok
         let cleared = env.clone()
         let eq = evaluate("9=", cleared)
         assert eq.ok && format_value(eq.val, 0u32, 9u32, false, false, 10u32) == "9"
