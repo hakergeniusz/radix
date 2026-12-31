@@ -2563,6 +2563,27 @@ static int on_entry_key(void *ctrl, unsigned int keyval, unsigned int keycode,
             return 1;
         }
     }
+    if (keyval == ']' && mods == 0u) {
+        // Skip over a pending floor/ceiling closer (reference win.rs
+        // bracket-close auto-pair semantics: ] moves past ⌋ or ⌉ at caret).
+        const char *text = gtk_editable_get_text(g_rdx_comp_entry);
+        int pos = gtk_editable_get_position(g_rdx_comp_entry);
+        if (text && pos >= 0) {
+            const char *p = text;
+            int idx = 0;
+            while (*p && idx < pos) {
+                p++;
+                while (*p && ((unsigned char)*p & 0xC0u) == 0x80u) p++;
+                idx++;
+            }
+            if ((unsigned char)p[0] == 0xE2u && (unsigned char)p[1] == 0x8Cu
+                && ((unsigned char)p[2] == 0x8Bu || (unsigned char)p[2] == 0x89u)) {
+                gtk_editable_set_position(g_rdx_comp_entry, pos + 1);
+                gtk_editable_select_region(g_rdx_comp_entry, pos + 1, pos + 1);
+                return 1;
+            }
+        }
+    }
     if ((keyval == 0xff0du || keyval == 0xff8du) && mods == 0u) {
         if (g_rdx_app) g_action_group_activate_action(g_rdx_app, "calc-equals", NULL);
         rdx_refocus_entry_later();

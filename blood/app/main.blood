@@ -252,7 +252,13 @@ pub struct State {
     pub conv_cat: u32 = 0u32
     pub conv_from: str = "Degrees (Decimal)"
     pub conv_to: str = "Radians"
-    pub conv_result: str = ""
+    /// Raw text of the top and bottom conversion value rows (both editable).
+    pub conv_top: str = "0"
+    pub conv_bottom: str = "0"
+    /// Index of the source row (0 = top, 1 = bottom): the last-edited row.
+    pub conv_source: u32 = 0u32
+    /// Index of the row that owns the caret (keypad target).
+    pub conv_active: u32 = 0u32
     pub env: Env = Env {}
     pub pad_rows: Vec<PadRow> = []
     pub settings_open: bool = false
@@ -282,8 +288,8 @@ pub struct State {
     pub pick_query: str = ""
     pub help_query: str = ""
     pub fav_query: str = ""
-    pub undo_stack: Vec<str> = []
-    pub redo_stack: Vec<str> = []
+    pub undo_stack: Vec<EditOp> = []
+    pub redo_stack: Vec<EditOp> = []
     pub native: bool = false
     pub after_result: bool = false
     /// Selected history position for Alt+Left/Right cycling (-1 = none).
@@ -347,6 +353,7 @@ pub enum Msg {
     Redo
     OpenMenu
     EntryChanged { text: str }
+    ConvEntry { row: u32, text: str }
     PollRates
     Noop
 }
@@ -518,11 +525,104 @@ priv fn refresh_pad(mut s: State) {
     s.pad_rows = keypad(s.mode, s.inverse, s.base, s.conv_cat, slot, s.lang, s.word_bits)
 }
 
+priv fn conv_row_of(row: u32) -> u32 {
+    if row == 1u32 { 1u32 } else { 0u32 }
+}
+
+priv fn conv_text(s: State, row: u32) -> str {
+    if conv_row_of(row) == 0u32 { s.conv_top.clone() } else { s.conv_bottom.clone() }
+}
+
+priv fn conv_set_text(mut s: State, row: u32, text: str) {
+    if conv_row_of(row) == 0u32 { s.conv_top = text.clone() } else { s.conv_bottom = text.clone() }
+}
+
+priv fn conv_unit(s: State, row: u32) -> str {
+    if conv_row_of(row) == 0u32 { s.conv_from.clone() } else { s.conv_to.clone() }
+}
+
+priv fn conv_set_unit_field(mut s: State, row: u32, name: str) {
+    if conv_row_of(row) == 0u32 { s.conv_from = name.clone() } else { s.conv_to = name.clone() }
+}
+
+priv fn conv_source_row_of(s: State) -> u32 {
+    if s.conv_source == 1u32 { 1u32 } else { 0u32 }
+}
+
+priv fn conv_active_row_of(s: State) -> u32 {
+    if s.conv_active == 1u32 { 1u32 } else { 0u32 }
+}
+
+priv fn conv_source_parseable_state(s: State) -> bool needs { Num } {
+    let src = conv_source_row_of(s)
+    conv_source_parseable(s.conv_cat, conv_unit(s, src), conv_text(s, src))
+}
+
+/// Category switch: target row's number carries into both rows; units reset
+/// to the category defaults; source role persists (docs/06 §3).
 priv fn set_conv_category(mut s: State, cat: u32) {
+    if s.conv_cat == cat { return }
     s.conv_cat = cat
+    let src = conv_source_row_of(s)
+    let target = 1u32 - src
+    let carried = conv_text(s, target)
+    s.conv_top = carried.clone()
+    s.conv_bottom = carried
     let pair = category_defaults(cat)
     s.conv_from = pair.0
     s.conv_to = pair.1
+}
+
+/// Unit change makes the changed row the target; if the (other) source row
+/// is unparseable both values reset to 0 (docs/06 §2, §7).
+priv fn conv_set_unit(mut s: State, row: u32, name: str) needs { Num } {
+    let r = conv_row_of(row)
+    conv_set_unit_field(mut s, r, name)
+    s.conv_source = 1u32 - r
+    if !conv_source_parseable_state(s) {
+        s.conv_top = "0"
+        s.conv_bottom = "0"
+    }
+}
+
+/// A user edit in `row` makes it the source; both rows stay editable and
+/// the other row is the live target (docs/06 §2).
+priv fn conv_entry_changed(mut s: State, row: u32, text: str) needs { Num } {
+    let r = conv_row_of(row)
+    let old = conv_text(s, r)
+    let mapped = text.replace("-", "−")
+    let next = mapped.clone()
+    // A digit replaces a lone "0" (docs/16 §6 / E091).
+    if old == "0" && next.len() >= 2u64 && next.byte(0u64) == 48u8
+        && next.byte(1u64) >= 48u8 && next.byte(1u64) <= 57u8 {
+        next = next[1u64..next.len()].clone()
+    }
+    if next == old { return }
+    conv_set_text(mut s, r, next)
+    s.conv_active = r
+    s.conv_source = r
+    s.result = ""
+    update_conversion(mut s)
+}
+
+/// ⇅ swap: exchange unit assignments, preserve the top field's number,
+/// source = top (docs/06 §2).
+priv fn conv_swap_units(mut s: State) needs { Num } {
+    let tmp = s.conv_from.clone()
+    s.conv_from = s.conv_to.clone()
+    s.conv_to = tmp
+    s.conv_source = 0u32
+    s.conv_active = 0u32
+    update_conversion(mut s)
+}
+
+/// C clear: both values return to 0; caret/source move to the bottom field.
+priv fn conv_clear_all(mut s: State) needs { Num } {
+    s.conv_top = "0"
+    s.conv_bottom = "0"
+    s.conv_source = 1u32
+    s.conv_active = 1u32
+    update_conversion(mut s)
 }
 
 priv fn fx_picker_data(lang: u32, funcs: Vec<UserFn>) -> str {
@@ -804,12 +904,12 @@ priv fn apply_conv_pick(mut s: State)
         update_conversion(mut s)
         persist_state(s)
     } else if kind == "U" && parts.len() >= 3u64 {
-        let row = ui_parse_index(parts[1u64].clone(), 99u64)
+        let row = if ui_parse_index(parts[1u64].clone(), 99u64) == 0u64 { 0u32 } else { 1u32 }
         let ui = ui_parse_index(parts[2u64].clone(), 9999u64)
         let units = category_units(s.conv_cat)
         if ui < units.len() {
             let name = units[ui].clone()
-            if row == 0u64 { s.conv_from = name } else { s.conv_to = name }
+            conv_set_unit(mut s, row, name)
             update_conversion(mut s)
             persist_state(s)
         }
@@ -970,9 +1070,34 @@ priv fn native_resize(mode: u32) needs { RadixSys } {
     RadixSys.set_width(mode_width(mode))
 }
 
-priv fn push_undo(mut s: State) {
-    s.undo_stack.push(s.entry.clone())
+priv fn clear_edit_stacks(mut s: State) {
+    s.undo_stack.clear()
     s.redo_stack.clear()
+}
+
+priv fn record_edit_op(mut s: State, op: EditOp) {
+    s.undo_stack.push(op.clone())
+    s.redo_stack.clear()
+}
+
+priv fn record_edit_diff(mut s: State, old: str, new: str) {
+    if old == new { return }
+    let ops = diff_edit_ops(old, new)
+    let i: u64 = 0u64
+    while i < ops.len() {
+        s.undo_stack.push(ops[i].clone())
+        i += 1u64
+    }
+    s.redo_stack.clear()
+}
+
+/// Insert a token at the end of the calc entry as one Insert EditOp.
+priv fn insert_calc_token(mut s: State, token: str) {
+    let old = s.entry.clone()
+    let pos = char_count(old)
+    s.entry.push(token.clone())
+    record_edit_op(mut s, EditOp.Insert { pos: pos, text: token.clone() })
+    s.after_result = false
 }
 
 /// Character vector for caret-offset math (GtkEntry positions are chars).
@@ -1052,34 +1177,26 @@ priv fn history_recall(mut s: State) -> i64 {
     char_vec(s.entry.clone()).len().to_i64()
 }
 
-priv fn undo_entry(mut s: State) -> i64 needs { std.sys.Fs, std.sys.Env, Num } {
+priv fn undo_entry(mut s: State) -> i64 {
     if s.undo_stack.is_empty() { return -1i64 }
-    let n = s.undo_stack.len() - 1u64
-    let prev = s.undo_stack[n].clone()
-    let _ = try { s.undo_stack.pop()? } catch { std.NotFound { .. } => "" }
-    let current = s.entry.clone()
-    s.redo_stack.push(current.clone())
-    s.entry = prev.clone()
+    let op = try { s.undo_stack.pop()? }
+        catch { std.NotFound { .. } => return -1i64 }
+    s.entry = apply_undo(s.entry.clone(), op.clone())
+    s.redo_stack.push(op.clone())
     s.result = ""
     s.after_result = false
-    if s.mode == 4u32 { update_conversion(mut s) }
-    persist_state(s)
-    caret_for_restore(current, prev).to_i64()
+    caret_after_undo(op).to_i64()
 }
 
-priv fn redo_entry(mut s: State) -> i64 needs { std.sys.Fs, std.sys.Env, Num } {
+priv fn redo_entry(mut s: State) -> i64 {
     if s.redo_stack.is_empty() { return -1i64 }
-    let n = s.redo_stack.len() - 1u64
-    let next = s.redo_stack[n].clone()
-    let _ = try { s.redo_stack.pop()? } catch { std.NotFound { .. } => "" }
-    let current = s.entry.clone()
-    s.undo_stack.push(current.clone())
-    s.entry = next.clone()
+    let op = try { s.redo_stack.pop()? }
+        catch { std.NotFound { .. } => return -1i64 }
+    s.entry = apply_redo(s.entry.clone(), op.clone())
+    s.undo_stack.push(op.clone())
     s.result = ""
     s.after_result = false
-    if s.mode == 4u32 { update_conversion(mut s) }
-    persist_state(s)
-    caret_for_restore(current, next).to_i64()
+    caret_after_redo(op).to_i64()
 }
 
 priv fn detect_lang() -> u32 needs { std.sys.Env } {
@@ -1190,6 +1307,10 @@ priv fn is_fresh_token(token: str) -> bool {
 }
 
 priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
+    if s.mode == 4u32 {
+        update_conversion(mut s)
+        return
+    }
     let expr = s.entry.trim()
     if expr.is_empty() { return }
     sync_env(mut s)
@@ -1204,14 +1325,11 @@ priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
         return
     }
     s.env = ev.env
-    let out = if s.mode == 4u32 {
-        convert(s.conv_cat, s.conv_from.clone(), s.conv_to.clone(), to_double(ev.val), s.decimals, s.trailing, s.group, s.rates.clone())
-    } else {
-        display_value(ev.val, s)
-    }
+    let out = display_value(ev.val, s)
     s.result = ""
     s.entry = out.clone()
     s.after_result = true
+    clear_edit_stacks(mut s)
     // Chronological order (oldest first), matching the reference and the
     // shared state.json history schema; the view anchors the newest row at
     // the bottom and Alt+Left/Right index this same vector.
@@ -1225,50 +1343,19 @@ priv fn compute(mut s: State) needs { std.sys.Fs, std.sys.Env, Num } {
 }
 
 priv fn update_conversion(mut s: State) needs { Num } {
-    let expr = s.entry.trim()
-    if expr.is_empty() {
-        // An empty value field behaves like zero (reference opens at 0/0).
-        s.conv_result = convert(
-            s.conv_cat, s.conv_from.clone(), s.conv_to.clone(), 0.0,
-            s.decimals, s.trailing, s.group, s.rates.clone(),
-        )
-        return
-    }
-    // A ° ′ ″ literal is an absolute angle and converts without the engine.
-    if s.conv_cat == 0u32 && angle_has_dms(expr) {
-        s.conv_result = convert_angle(
-            s.conv_from.clone(), s.conv_to.clone(), expr, std.f64.NAN,
-            s.decimals, s.trailing, s.group,
-        )
-        return
-    }
-    sync_env(mut s)
-    s.env.angle = s.angle
-    s.env.word_bits = s.word_bits
-    let env_copy = s.env.clone()
-    let ev = evaluate(expr.clone(), env_copy)
-    if !ev.ok {
-        s.conv_result = "Error"
-        return
-    }
-    let val = to_double(ev.val)
-    if s.conv_cat == 0u32 {
-        s.conv_result = convert_angle(
-            s.conv_from.clone(), s.conv_to.clone(), expr, val,
-            s.decimals, s.trailing, s.group,
-        )
-        return
-    }
-    s.conv_result = convert(
+    let src = conv_source_row_of(s)
+    let tgt = 1u32 - src
+    let out = conv_recompute(
         s.conv_cat,
-        s.conv_from.clone(),
-        s.conv_to.clone(),
-        val,
+        conv_unit(s, src),
+        conv_unit(s, tgt),
+        conv_text(s, src),
         s.decimals,
         s.trailing,
         s.group,
         s.rates.clone(),
     )
+    conv_set_text(mut s, tgt, out)
 }
 
 /// Remove the final Unicode scalar (not byte) from an entry string.
@@ -1280,26 +1367,30 @@ priv fn pop_last_char(text: str) -> str {
     text[0u64..cut].clone()
 }
 
-/// Keypad digit/dot insertion into the conversion source. A digit replaces a
-/// lone "0" (docs/06 §7 / E091: typing 69 into "0" yields "69").
+/// Keypad digit/dot insertion into the active conversion row. A digit
+/// replaces a lone "0" (docs/06 §7 / E091); the edited row becomes source.
 priv fn conv_key(mut s: State, token: str) needs { Num } {
+    let row = conv_active_row_of(s)
+    let old = conv_text(s, row)
     let is_digit = token.len() == 1u64 && token.byte(0u64) >= 48u8 && token.byte(0u64) <= 57u8
-    if s.entry == "0" && is_digit {
-        s.entry = token.clone()
-    } else {
-        s.entry.push(token)
-    }
+    let next = if old == "0" && is_digit { token.clone() } else { "${old}${token}" }
+    conv_set_text(mut s, row, next)
+    s.conv_source = row
     update_conversion(mut s)
 }
 
-/// Append the next DMS separator (° then ′ then ″) to the active value.
+/// Append the next DMS separator (° then ′ then ″) to the active row.
 priv fn conv_insert_dms(mut s: State) needs { Num } {
-    let glyph = if !s.entry.contains("°") { "°" }
-        else if !s.entry.contains("′") { "′" }
-        else if !s.entry.contains("″") { "″" }
+    let row = conv_active_row_of(s)
+    let t = conv_text(s, row)
+    let glyph = if !t.contains("°") { "°" }
+        else if !t.contains("′") { "′" }
+        else if !t.contains("″") { "″" }
         else { "" }
     if !glyph.is_empty() {
-        s.entry.push(glyph)
+        let next = "${t}${glyph}"
+        conv_set_text(mut s, row, next)
+        s.conv_source = row
         update_conversion(mut s)
     }
 }
@@ -1332,29 +1423,40 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
         compute(mut s)
     } else if action == "clear" || action == "conv_clear" {
         if s.mode == 4u32 {
-            // Conversion C: both values return to 0 (docs/06 §2).
-            s.entry = "0"
+            // Conversion C: both values return to 0; bottom becomes source.
+            conv_clear_all(mut s)
             s.result = ""
             s.status = ""
             s.after_result = false
-            update_conversion(mut s)
         } else {
-            if !s.entry.is_empty() || !s.result.is_empty() { push_undo(mut s) }
+            // show_input("") replaces the buffer and clears the edit log.
+            clear_edit_stacks(mut s)
             s.entry = ""
             s.result = ""
             s.status = ""
-            s.conv_result = ""
             s.after_result = false
         }
     } else if action == "back" || action == "conv_bs" {
         if s.mode == 4u32 {
-            // Character-wise backspace (DMS glyphs are multi-byte).
-            if !s.entry.is_empty() { s.entry = pop_last_char(s.entry.clone()) }
+            // Character-wise backspace on the caret's row (DMS glyphs are
+            // multi-byte); the edited row becomes source.
+            let row = conv_active_row_of(s)
+            let old = conv_text(s, row)
+            if !old.is_empty() {
+                conv_set_text(mut s, row, pop_last_char(old))
+                s.conv_source = row
+                s.conv_active = row
+            }
             update_conversion(mut s)
         } else {
-            if !s.entry.is_empty() {
-                push_undo(mut s)
-                s.entry = pop_last_char(s.entry.clone())
+            let old = s.entry.clone()
+            if !old.is_empty() {
+                let next = pop_last_char(old.clone())
+                let n = char_count(next.clone())
+                let total = char_count(old.clone())
+                let deleted = slice_chars(old, n, total)
+                s.entry = next
+                record_edit_op(mut s, EditOp.Delete { pos: n, text: deleted })
             }
             s.after_result = false
         }
@@ -1385,30 +1487,28 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
         refresh_pad(mut s)
         persist_state(s)
     } else if action == "super" {
-        push_undo(mut s)
-        s.after_result = false
-        s.entry.push("^")
+        insert_calc_token(mut s, "^")
         if s.mode == 4u32 { update_conversion(mut s) }
     } else if action == "sub" {
-        push_undo(mut s)
-        s.after_result = false
-        s.entry.push("_")
+        insert_calc_token(mut s, "_")
         if s.mode == 4u32 { update_conversion(mut s) }
     } else if action == "conv_swap" {
-        let tmp = s.conv_from.clone()
-        s.conv_from = s.conv_to.clone()
-        s.conv_to = tmp
-        if s.mode == 4u32 { update_conversion(mut s) }
+        conv_swap_units(mut s)
         persist_state(s)
     } else if action == "conv_slot" {
         if s.mode == 4u32 && s.conv_cat == 12u32 {
-            if s.entry.starts_with("−") {
-                s.entry = s.entry[3u64..s.entry.len()].clone()
-            } else if s.entry.starts_with("-") {
-                s.entry = s.entry[1u64..s.entry.len()].clone()
+            let row = conv_active_row_of(s)
+            let t = conv_text(s, row)
+            let next = if t.starts_with("−") {
+                t[3u64..t.len()].clone()
+            } else if t.starts_with("-") {
+                t[1u64..t.len()].clone()
             } else {
-                s.entry = "−${s.entry.clone()}"
+                "−${t}"
             }
+            conv_set_text(mut s, row, next)
+            s.conv_source = row
+            s.conv_active = row
             update_conversion(mut s)
         } else if s.mode == 4u32 && s.conv_cat == 2u32 {
             s.rates_open = true
@@ -1446,6 +1546,7 @@ priv fn apply_action(mut s: State, action: str, mut cmds: adw.app.Cmds<Msg>)
             s.entry = res.text.clone()
             s.result = ""
             s.after_result = true
+            clear_edit_stacks(mut s)
         } else {
             s.result = res.text.clone()
         }
@@ -1749,10 +1850,8 @@ priv fn draw_calculator(s: State, mut v: adw.app.View<Msg>) {
 
 priv fn draw_conversion(s: State, mut v: adw.app.View<Msg>) {
     // Reference layout (docs/06 §1): a full-bleed tinted pane with the flat
-    // category dropdown on top, then two stacked value/unit blocks, with the
-    // digit keypad on the plain window surface below. The top block is the
-    // editable source; the bottom block is the read-only live target.
-    let result_text = if s.conv_result.is_empty() { "0" } else { s.conv_result.clone() }
+    // category dropdown on top, then two stacked editable value/unit blocks
+    // (both rows are editable; the last-edited row is the live source).
     v.vbox("conv_view", 0i32) { mut v =>
         v.vbox("conv_pane", 0i32) { mut v =>
             v.button("conv_cat_btn", "${category_name(s.lang, s.conv_cat)}  ▾", .ConvOpen { kind: 0i32 })
@@ -1762,7 +1861,7 @@ priv fn draw_conversion(s: State, mut v: adw.app.View<Msg>) {
             v.align(.Start, .Center)
 
             v.vbox("conv_top", 8i32) { mut v =>
-                v.entry("conv_input", "0", s.entry.clone(), { text => .EntryChanged { text: text.clone() } })
+                v.entry("conv_input", "0", s.conv_top.clone(), { text => .ConvEntry { row: 0u32, text: text.clone() } })
                 v.css("conv-value")
                 v.hexpand(true)
                 v.size_request(-1i32, 40i32)
@@ -1775,13 +1874,11 @@ priv fn draw_conversion(s: State, mut v: adw.app.View<Msg>) {
             v.margins(36i32, 0i32, 20i32, 20i32)
 
             v.vbox("conv_bottom", 8i32) { mut v =>
-                v.label("conv_result", result_text)
+                v.entry("conv_result", "0", s.conv_bottom.clone(), { text => .ConvEntry { row: 1u32, text: text.clone() } })
                 v.css("conv-value")
                 v.css("conv-target")
-                v.xalign(0.0f32)
-                v.wrap(true)
-                v.selectable(true)
                 v.hexpand(true)
+                v.size_request(-1i32, 40i32)
                 v.button("conv_to_btn", "${s.conv_to}  ▾", .ConvOpen { kind: 2i32 })
                 v.css("conv-select")
                 v.css("conv-unit")
@@ -2366,14 +2463,24 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                 // Conversion keypad has only digits/dot and its own zero rule.
                 conv_key(mut s, token.clone())
             } else {
-                push_undo(mut s)
+                let actual = if token == "( )" { "(" }
+                    else if token == "[ ]" { "[" }
+                    else if token == "| |" { "abs(" }
+                    else { token.clone() }
                 let fresh = s.after_result && is_fresh_token(token.clone())
-                if fresh { s.entry = "" }
-                s.after_result = false
-                if token == "( )" { s.entry.push("(") }
-                else if token == "[ ]" { s.entry.push("[") }
-                else if token == "| |" { s.entry.push("abs(") }
-                else { s.entry.push(token) }
+                if fresh {
+                    // Fresh-start clears the edit log; the replacement token
+                    // is not recorded as an undoable edit (reference entry.rs).
+                    clear_edit_stacks(mut s)
+                    s.entry = actual.clone()
+                    s.after_result = false
+                } else {
+                    let old = s.entry.clone()
+                    let pos = char_count(old)
+                    s.entry.push(actual.clone())
+                    record_edit_op(mut s, EditOp.Insert { pos: pos, text: actual })
+                    s.after_result = false
+                }
             }
         }
         .Undo => {
@@ -2427,31 +2534,33 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
         .ConvOpen { kind } => RadixSys.open_conv(kind),
         .ConvPick => apply_conv_pick(mut s),
         .OpenMenu => RadixSys.popup_main_menu(),
+        .ConvEntry { row, text } => {
+            if s.mode == 4u32 {
+                conv_entry_changed(mut s, row, text)
+            }
+        }
         .EntryChanged { text } => {
             if text != s.entry {
                 if s.mode == 4u32 {
-                    // Conversion value field: a digit typed after a lone "0"
-                    // replaces it (docs/06 §7); no calc undo stack in this mode.
-                    let strip_zero = s.entry.trim() == "0" && text.len() >= 2u64
-                        && text.byte(0u64) == 48u8
-                        && text.byte(1u64) >= 48u8 && text.byte(1u64) <= 57u8
-                    s.entry = if strip_zero { text[1u64..text.len()].clone() } else { text.clone() }
-                    s.result = ""
-                    update_conversion(mut s)
+                    // Conversion entries route through .ConvEntry.
                 } else {
-                    push_undo(mut s)
-                    if s.after_result {
-                        let old = s.entry.clone()
-                        if text.len() == old.len() + 1u64 && text.starts_with(old.clone()) {
-                            let last = text[old.len()..text.len()].clone()
-                            if is_fresh_token(last.clone()) { s.entry = last } else { s.entry = text.clone() }
-                        } else {
-                            s.entry = text.clone()
+                    let old = s.entry.clone()
+                    let ops = diff_edit_ops(old.clone(), text.clone())
+                    let inserted = if ops.is_empty() { "" }
+                        else {
+                            let last_op = ops[ops.len() - 1u64].clone()
+                            if last_op.is_insert() { last_op.op_text() } else { "" }
                         }
-                        s.after_result = false
+                    if s.after_result && !inserted.is_empty() && is_fresh_token(inserted) {
+                        // Fresh-start: clear buffer/log and insert the typed
+                        // chunk alone without recording an undo entry.
+                        clear_edit_stacks(mut s)
+                        s.entry = inserted
                     } else {
+                        record_edit_diff(mut s, old, text.clone())
                         s.entry = text.clone()
                     }
+                    s.after_result = false
                     s.result = ""
                 }
             }
@@ -2508,7 +2617,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                             let vals = parts.slice(1u64, parts.len())
                             let res = calculate_formula(s.lang, fid, vals)
                             if res.ok {
-                                push_undo(mut s)
+                                clear_edit_stacks(mut s)
                                 s.entry = format_formula_result(res.val)
                                 s.after_result = true
                                 s.result = ""
@@ -2624,17 +2733,15 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
                     let idx = ui_parse_index(action[10u64..action.len()].clone(), 9999u64)
                     let fns = function_catalog()
                     if idx < fns.len() {
-                        push_undo(mut s)
                         let tok = fns[idx].2.clone()
-                        s.entry.push(tok)
+                        insert_calc_token(mut s, tok)
                         if s.mode == 4u32 { update_conversion(mut s) }
                     }
                 } else if action.starts_with("insert-var-") {
                     let idx = ui_parse_index(action[11u64..action.len()].clone(), 9999u64)
                     if idx < 12u64 {
-                        push_undo(mut s)
                         let gl = VAR_GLYPHS[idx].clone()
-                        s.entry.push(gl)
+                        insert_calc_token(mut s, gl)
                         if s.mode == 4u32 { update_conversion(mut s) }
                     }
                 } else if action == "preferences" {
@@ -2775,9 +2882,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
             persist_state(s)
         }
         .InsertToken { token } => {
-            push_undo(mut s)
-            s.after_result = false
-            s.entry.push(token)
+            insert_calc_token(mut s, token)
             s.dialog_kind = 0u32
             if s.mode == 4u32 { update_conversion(mut s) }
         }
@@ -2789,13 +2894,17 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
         }
         .SetConvFrom { index } => {
             let units = category_units(s.conv_cat)
-            if index.to_u64() < units.len() { s.conv_from = units[index.to_u64()].clone() }
+            if index.to_u64() < units.len() {
+                conv_set_unit(mut s, 0u32, units[index.to_u64()].clone())
+            }
             update_conversion(mut s)
             persist_state(s)
         }
         .SetConvTo { index } => {
             let units = category_units(s.conv_cat)
-            if index.to_u64() < units.len() { s.conv_to = units[index.to_u64()].clone() }
+            if index.to_u64() < units.len() {
+                conv_set_unit(mut s, 1u32, units[index.to_u64()].clone())
+            }
             update_conversion(mut s)
             persist_state(s)
         }
@@ -2829,7 +2938,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
         .DialogCalculate => {
             let res = calculate_formula(s.lang, s.dialog_id.clone(), s.dialog_values.clone())
             if res.ok {
-                push_undo(mut s)
+                clear_edit_stacks(mut s)
                 s.entry = format_formula_result(res.val)
                 s.after_result = true
                 s.result = ""
@@ -2842,8 +2951,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: adw.app.Cmds<Msg>)
         .DialogInsert => {
             let inserted = char_code_insert(s.char_input.clone(), s.base)
             if inserted is .Some(code) {
-                push_undo(mut s)
-                s.entry = code
+                let old = s.entry.clone()
+                s.entry = code.clone()
+                record_edit_diff(mut s, old, code)
                 s.after_result = false
                 s.dialog_kind = 0u32
                 s.dialog_error = ""
@@ -2926,7 +3036,14 @@ pub fn main() -> u8 needs { std.sys.Host, std.sys.Stdio, std.sys.Env } fails { g
     }
     let st = State.init()
     if !mode_arg.is_empty() { st.mode = mode_from_name(mode_arg.clone()) }
-    if !entry_arg.is_empty() { st.entry = entry_arg.clone() }
+    if !entry_arg.is_empty() {
+        st.entry = entry_arg.clone()
+        if st.mode == 4u32 {
+            st.conv_top = entry_arg.clone()
+            st.conv_source = 0u32
+            st.conv_active = 0u32
+        }
+    }
     if view_arg == "prefs" || view_arg == "preferences" {
         st.settings_open = true
     } else if view_arg == "favorites" {
@@ -3100,14 +3217,18 @@ test "ui_views_headless" {
         let title = adw.app.TestControl.find_key("calc_tv")
         assert title is .Some(t) && t.title == "Basic"
 
-        // Conversion mode: pane widgets, keypad, computed result label.
+        // Conversion mode: both value rows are editable entries; the target
+        // row is recomputed from the source row (5 degrees = 0.087266463 rad).
         app.state.mode = 4u32
-        app.state.entry = "5"
-        app.state.conv_result = "3.106855961"
+        app.state.conv_top = "5"
+        app.state.conv_source = 0u32
+        update_conversion(mut app.state)
         refresh_pad(mut app.state)
         let _ = app.render(draw)?
-        assert adw.app.TestControl.find_key("conv_input") is .Some(v) && v.text == "5"
-        assert adw.app.TestControl.find_key("conv_result") is .Some(v) && v.text == "3.106855961"
+        let cin = adw.app.TestControl.find_key("conv_input")
+        let cout = adw.app.TestControl.find_key("conv_result")
+        assert cin is .Some(v) && v.kind == .Entry && v.text == "5"
+        assert cout is .Some(v) && v.kind == .Entry && v.text == "0.087266463"
         assert adw.app.TestControl.find_key("conv_cat_btn") is .Some(_)
         assert adw.app.TestControl.find_key("conv_from_btn") is .Some(_)
         assert adw.app.TestControl.find_key("conv_to_btn") is .Some(_)
@@ -3227,4 +3348,98 @@ test "caret_restore_and_char_backspace" {
     assert pop_last_char("12°") == "12"
     assert pop_last_char("a″") == "a"
     assert pop_last_char("") == ""
+}
+
+test "conversion_state_roles_and_reset" {
+    provide { Num } {
+        let s = State {}
+        update_conversion(mut s)
+        assert s.conv_top == "0" && s.conv_bottom == "0"
+        assert s.conv_source == 0u32 && s.conv_active == 0u32
+
+        // Editing the bottom row makes it the source; top becomes the target.
+        conv_entry_changed(mut s, 1u32, "5")
+        assert s.conv_source == 1u32 && s.conv_active == 1u32
+        assert s.conv_bottom == "5"
+        assert s.conv_top == "286.478897565"
+
+        // Editing the top row flips the roles back.
+        conv_entry_changed(mut s, 0u32, "180")
+        assert s.conv_source == 0u32 && s.conv_active == 0u32
+        assert s.conv_top == "180"
+        assert s.conv_bottom == "3.141592654"
+
+        // Changing a row's unit makes that row the target (source = other).
+        conv_set_unit(mut s, 1u32, "Gradians")
+        update_conversion(mut s)
+        assert s.conv_source == 0u32
+        assert s.conv_top == "180"
+        assert s.conv_bottom == "200"
+
+        conv_set_unit(mut s, 0u32, "Radians")
+        update_conversion(mut s)
+        assert s.conv_source == 1u32
+        assert s.conv_bottom == "200"
+        assert s.conv_top == "3.141592654"
+
+        // Unparseable target text -> Error; a unit change resets both to 0
+        // when the source is unparseable (docs/06 §7).
+        conv_entry_changed(mut s, 0u32, "bad")
+        assert s.conv_source == 0u32
+        assert s.conv_top == "bad"
+        assert s.conv_bottom == "Error"
+        conv_set_unit(mut s, 1u32, "Degrees (Decimal)")
+        update_conversion(mut s)
+        assert s.conv_source == 0u32
+        assert s.conv_top == "0" && s.conv_bottom == "0"
+
+        // A digit replaces a lone "0" and '-' maps to the true minus glyph.
+        conv_entry_changed(mut s, 0u32, "07")
+        assert s.conv_top == "7"
+        conv_entry_changed(mut s, 0u32, "-2")
+        assert s.conv_top == "−2"
+        conv_entry_changed(mut s, 0u32, "0.")
+        assert s.conv_top == "0."
+
+        // Category switch carries the target row's number into both rows and
+        // resets units to the category defaults (docs/06 §3).
+        let c = State {}
+        conv_entry_changed(mut c, 0u32, "1")
+        assert c.conv_source == 0u32 && c.conv_bottom == "0.017453293"
+        set_conv_category(mut c, 7u32)
+        assert c.conv_cat == 7u32
+        assert c.conv_top == "0.017453293" && c.conv_bottom == "0.017453293"
+        assert c.conv_from == "Kilometers" && c.conv_to == "Miles"
+
+        // Swap exchanges units, preserves the top number and makes top source.
+        let w = State {}
+        w.conv_cat = 7u32
+        w.conv_from = "Kilometers"
+        w.conv_to = "Miles"
+        w.conv_top = "1"
+        w.conv_bottom = "0.621371192"
+        conv_swap_units(mut w)
+        assert w.conv_from == "Miles" && w.conv_to == "Kilometers"
+        assert w.conv_source == 0u32 && w.conv_active == 0u32
+        assert w.conv_top == "1"
+        assert w.conv_bottom == "1.609344"
+
+        // Clear zeroes both rows and moves source/active to the bottom row.
+        conv_clear_all(mut w)
+        assert w.conv_top == "0" && w.conv_bottom == "0"
+        assert w.conv_source == 1u32 && w.conv_active == 1u32
+
+        // DMS separator insertion follows the active row sequentially.
+        let d = State {}
+        conv_entry_changed(mut d, 0u32, "12")
+        assert d.conv_active == 0u32
+        conv_insert_dms(mut d)
+        conv_insert_dms(mut d)
+        conv_insert_dms(mut d)
+        assert d.conv_top == "12°′″"
+        conv_set_unit(mut d, 1u32, DMS_UNIT)
+        update_conversion(mut d)
+        assert d.conv_source == 0u32
+        assert d.conv_bottom == "12°0′0″"
+    }
 }

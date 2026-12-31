@@ -179,25 +179,39 @@ fn dms_parse_number(s: str) -> Option<f64> {
 /// src/convert.rs. Glyphs are separators: number before ° is degrees, between
 /// ° and ′ minutes, between ′ and ″ seconds; a number after ″ is invalid.
 pub fn angle_parse_degrees(text: str) -> Option<f64> {
+    let trimmed = text.trim_start()
+    let neg = trimmed.starts_with("−") || trimmed.starts_with("-")
+    // Reference trims the leading sign run (trim_start_matches(['−','-'])).
+    let bi: u64 = 0u64
+    let sign_cont = true
+    while sign_cont {
+        if bi < trimmed.len() && trimmed.byte(bi) == 45u8 {
+            bi += 1u64
+        } else if bi + 3u64 <= trimmed.len() && trimmed.byte(bi) == 226u8
+            && trimmed.byte(bi + 1u64) == 136u8 && trimmed.byte(bi + 2u64) == 146u8 {
+            bi += 3u64
+        } else {
+            sign_cont = false
+        }
+    }
+    let t = trimmed[bi..trimmed.len()]
     let parts: [f64; 3] = [0.0f64, 0.0f64, 0.0f64]
     let filled: [bool; 3] = [false, false, false]
     let num = std.bytes.Bytes.new()
     let slot: u64 = 0u64
     let after_sec = false
-    let neg = false
-    let sign_seen = false
-    for cp in text.chars() {
+    for cp in t.chars() {
         let c = cp.to_u64()
         if (c >= 48u64 && c <= 57u64) || c == 46u64 {
             num.push_byte(c.to_u8())
         } else if c == 176u64 || c == 8242u64 || c == 8243u64 {
             let idx: u64 = if c == 176u64 { 0u64 } else if c == 8242u64 { 1u64 } else { 2u64 }
             let ns = num.to_str() ?? ""
+            let had_num = num.len() > 0u64
             let v = match dms_parse_number(ns) {
                 .Some(x) => x
                 .None => return .None
             }
-            let had_num = num.len() > 0u64
             num.clear()
             if c == 8243u64 {
                 if !filled[2u64] && had_num {
@@ -214,15 +228,8 @@ pub fn angle_parse_degrees(text: str) -> Option<f64> {
             }
             slot = idx + 1u64
             if c == 8243u64 { after_sec = true }
-        } else if c == 45u64 || c == 8722u64 {
-            // Leading ASCII/minus sign only; a sign after a marker is invalid.
-            if !sign_seen && slot == 0u64 && num.len() == 0u64 {
-                neg = true
-                sign_seen = true
-            } else {
-                return .None
-            }
-        } else if c <= 32u64 {
+        } else if c <= 32u64 || c == 160u64 || c == 8199u64 || c == 8239u64
+            || c == 8232u64 || c == 8233u64 {
             // whitespace
         } else {
             return .None
@@ -258,6 +265,101 @@ pub fn angle_render_dms(deg: f64) -> str {
     b.push_i64(s)
     b.push_str("″")
     b.to_str() ?? "0°0′0″"
+}
+
+/// Rust-style strict f64 parse for Temperature/Currency rows (reference
+/// replaces U+2212 first, then `str::parse::<f64>()`; whitespace is rejected).
+pub fn parse_f64_text(text: str) -> Option<f64> {
+    if text.is_empty() { return .None }
+    if text != text.trim() { return .None }
+    let clean = text.replace("−", "-")
+    let v = try { std.num.parse_f64(clean)? }
+        catch { std.Malformed { .. } => return .None }
+    .Some(v)
+}
+
+/// Exact conversion row literal -> f64 via render_in_base(Dec, 15), the
+/// reference's lossless-enough bridge for unit factors.
+pub fn value_to_f64_15(h: i64) -> Option<f64> needs { Num } {
+    if h == 0i64 { return .None }
+    let rendered = render_in_base(h, 10u32, 15u32)
+    let clean = rendered.replace("−", "-")
+    let t = clean.trim()
+    let v = try { std.num.parse_f64(t)? }
+        catch { std.Malformed { .. } => return .None }
+    .Some(v)
+}
+
+/// Whether the conversion source row parses for the category/unit
+/// (porting ConversionPane::source_parseable in src/convert.rs).
+pub fn conv_source_parseable(cat: u32, from_unit: str, text: str) -> bool needs { Num } {
+    if cat == 12u32 || cat == 2u32 {
+        return parse_f64_text(text) is .Some(_)
+    }
+    if cat == 9u32 {
+        return parse_value_text(text, base_of(from_unit).to_u32()) != 0i64
+    }
+    if cat == 0u32 {
+        if angle_has_dms(text) {
+            return angle_parse_degrees(text) is .Some(_)
+        }
+        return parse_value_text(text, 10u32) != 0i64
+    }
+    parse_value_text(text, 10u32) != 0i64
+}
+
+/// Recompute the target display string from the source row text
+/// (porting ConversionPane::recompute in src/convert.rs). DMS literals are
+/// absolute degrees regardless of the selected `from` unit; other inputs
+/// are strict numeric literals in the category's input base, not full
+/// expressions.
+pub fn conv_recompute(
+    cat: u32, from: str, to: str, src_text: str,
+    decimals: u32, trailing: bool, group: bool, rates: Vec<(str, f64)>,
+) -> str needs { Num } {
+    if cat == 12u32 {
+        match parse_f64_text(src_text) {
+            .Some(v) => {
+                let k = temp_to_kelvin(v, from)
+                return automatic(temp_from_kelvin(k, to), decimals, trailing, group)
+            }
+            .None => return "Error"
+        }
+    }
+    if cat == 9u32 {
+        let rb = base_of(from).to_u32()
+        let h = parse_value_text(src_text, rb)
+        if h == 0i64 { return "Error" }
+        return render_in_base(h, base_of(to).to_u32(), 9u32)
+    }
+    if cat == 2u32 {
+        match parse_f64_text(src_text) {
+            .Some(v) => {
+                let converted = currency_convert(rates, from, to, v)
+                if std.f64.is_nan(converted) { return "Error" }
+                return automatic(converted, decimals, trailing, group)
+            }
+            .None => return "Error"
+        }
+    }
+    let dms = cat == 0u32 && angle_has_dms(src_text)
+    let deg: Option<f64> = if dms {
+        angle_parse_degrees(src_text)
+    } else {
+        let h = parse_value_text(src_text, 10u32)
+        if h == 0i64 { .None } else { value_to_f64_15(h) }
+    }
+    match deg {
+        .Some(f) => {
+            let ff = if dms { unit_factor(0u32, DEG_UNIT) } else { unit_factor(cat, from) }
+            let tf = unit_factor(cat, to)
+            if tf == 0.0 { return "Error" }
+            let out = f * ff / tf
+            if cat == 0u32 && to == DMS_UNIT { return angle_render_dms(out) }
+            automatic(out, decimals, trailing, group)
+        }
+        .None => "Error"
+    }
 }
 
 /// Angle conversion with DMS-literal input and the DMS target unit.
@@ -318,4 +420,58 @@ test "angle_dms_parse_render_and_convert" {
     let dec = convert_angle("Degrees (Decimal)", "Radians", "90", 90.0, 9u32, false, false)
     assert dec.starts_with("1.57079632")
     assert convert_angle("Degrees (Decimal)", "Radians", "bad", std.f64.NAN, 9u32, false, false) == "Error"
+}
+
+test "conversion_reference_vectors" {
+    provide { Num } {
+        let empty: Vec<(str, f64)> = []
+        // docs/06 §5 temperature vectors
+        assert conv_recompute(12u32, "Celsius", "Fahrenheit", "100", 9u32, false, false, empty.clone()) == "212"
+        assert conv_recompute(12u32, "Celsius", "Fahrenheit", "−40", 9u32, false, false, empty.clone()) == "−40"
+        assert conv_recompute(12u32, "Celsius", "Fahrenheit", "-273.15", 9u32, false, false, empty.clone()) == "−459.67"
+        assert conv_recompute(12u32, "Celsius", "Kelvin", "-273.15", 9u32, false, false, empty.clone()) == "0"
+        assert conv_recompute(12u32, "Celsius", "Kelvin", "-300", 9u32, false, false, empty.clone()) == "−26.85"
+        // docs/06 §8 fractional number bases
+        assert conv_recompute(9u32, "Decimal", "Binary", "−26.85", 9u32, false, false, empty.clone()) == "−11010.110110011"
+        assert conv_recompute(9u32, "Binary", "Decimal", "1010.1", 9u32, false, false, empty.clone()) == "10.5"
+        // docs/06 §7 input: strict literal parse, unparseable -> Error
+        assert conv_recompute(7u32, "Kilometers", "Miles", "1+2", 9u32, false, false, empty.clone()) == "Error"
+        assert conv_recompute(7u32, "Kilometers", "Miles", "-e.5", 9u32, false, false, empty.clone()) == "Error"
+        assert conv_recompute(7u32, "Kilometers", "Miles", "", 9u32, false, false, empty.clone()) == "Error"
+        assert conv_recompute(9u32, "Binary", "Decimal", "2", 9u32, false, false, empty.clone()) == "Error"
+        assert conv_recompute(7u32, "Kilometers", "Miles", "1", 9u32, false, false, empty.clone()) == "0.621371192"
+        assert !conv_source_parseable(7u32, "Kilometers", "1+2")
+        assert conv_source_parseable(7u32, "Kilometers", "2")
+        assert !conv_source_parseable(9u32, "Binary", "2")
+        assert conv_source_parseable(9u32, "Binary", "1010.1")
+        assert !conv_source_parseable(12u32, "Celsius", "")
+        // DMS target rendering and edge grammar (docs/16 §14)
+        assert angle_parse_degrees("12°30′15″") == .Some(12.504166666666666)
+        assert angle_parse_degrees("12°30′15″4") is .None
+        assert angle_parse_degrees("12°30′15″4″") == .Some(12.504166666666666)
+        assert angle_parse_degrees("--1°") == .Some(-1.0)
+        assert angle_parse_degrees("1°60′0″") == .Some(2.0)
+        assert angle_parse_degrees("1°0′60″") == .Some(1.0 + 60.0 / 3600.0)
+        assert conv_recompute(0u32, "Radians", DMS_UNIT, "12.5°", 9u32, false, false, empty.clone()) == "12°30′0″"
+        assert conv_recompute(0u32, DMS_UNIT, "Radians", "12.5°", 9u32, false, false, empty.clone()).starts_with("0.218166156")
+        assert conv_recompute(0u32, "Degrees (Decimal)", "Radians", "0°′12.5″", 9u32, false, false, empty.clone()).starts_with("0.000060")
+        assert conv_recompute(0u32, "Degrees (Decimal)", "Radians", "0°′″12.5", 9u32, false, false, empty.clone()) == "Error"
+    }
+}
+
+test "conversion_f64_parse_edges" {
+    provide { Num } {
+    assert parse_f64_text("100") == .Some(100.0)
+    assert parse_f64_text("-40") == .Some(-40.0)
+    assert parse_f64_text("−40") == .Some(-40.0)
+    assert parse_f64_text(".5") == .Some(0.5)
+    assert parse_f64_text("1.") == .Some(1.0)
+    assert parse_f64_text("1e3") == .Some(1000.0)
+    assert parse_f64_text(" 1") is .None
+    assert parse_f64_text("1 ") is .None
+    assert parse_f64_text("") is .None
+    assert parse_f64_text("abc") is .None
+    let empty: Vec<(str, f64)> = []
+    assert conv_recompute(12u32, "Celsius", "Fahrenheit", "", 9u32, false, false, empty.clone()) == "Error"
+    }
 }
