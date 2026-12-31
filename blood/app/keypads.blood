@@ -1,0 +1,463 @@
+/// Keypad layouts and popover catalogs, porting src/keypads.rs and the
+/// catalog parts of src/popovers.rs. Layouts follow docs/02 §8 and docs/16 §2:
+/// wide modes place function columns left of the digit block.
+namespace radix
+
+pub struct PadBtn {
+    pub key: str = ""
+    pub label: str = ""
+    pub token: str = ""
+    pub action: str = ""
+    pub css: str = "radix-btn"
+    pub tip: str = ""
+}
+
+pub struct PadRow {
+    pub items: Vec<PadBtn> = []
+}
+
+fn tok(key: str, label: str, token: str, css: str) -> PadBtn {
+    PadBtn { key: key.clone(), label: label.clone(), token: token.clone(), css: css.clone() }
+}
+
+fn act(key: str, label: str, action: str, css: str) -> PadBtn {
+    PadBtn { key: key.clone(), label: label.clone(), action: action.clone(), css: css.clone() }
+}
+
+fn inv_btn(key: str, direct_label: str, direct_tok: str, inv_label: str, inv_tok: str, inverse: bool) -> PadBtn {
+    let action = if key == "kp_sq" { "square_inv" } else { "" }
+    let b = if inverse { tok(key, inv_label, inv_tok, "radix-btn") }
+        else { tok(key, direct_label, direct_tok, "radix-btn") }
+    b.action = action
+    b
+}
+
+fn digit(d: str) -> PadBtn {
+    tok("kp_${d}", d, d, "radix-btn digit")
+}
+
+fn clear_btn() -> PadBtn {
+    act("kp_clear", "C", "clear", "radix-btn")
+}
+
+fn equals_btn() -> PadBtn {
+    act("kp_eq", "=", "equals", "radix-btn equals")
+}
+
+fn sup_btn() -> PadBtn {
+    act("kp_sup", "↑n", "super", "radix-btn")
+}
+
+fn sub_btn() -> PadBtn {
+    act("kp_sub", "↓n", "sub", "radix-btn")
+}
+
+fn basic_rows() -> Vec<PadRow> {
+    [
+        PadRow { items: [
+            clear_btn(), sup_btn(), sub_btn(),
+            tok("kp_div", "÷", "÷", "radix-btn"),
+            tok("kp_mod", "mod", "mod ", "radix-btn"),
+        ] }
+        PadRow { items: [
+            digit("7"), digit("8"), digit("9"),
+            tok("kp_mul", "×", "×", "radix-btn"),
+            tok("kp_pct", "%", "%", "radix-btn"),
+        ] }
+        PadRow { items: [
+            digit("4"), digit("5"), digit("6"),
+            tok("kp_minus", "−", "−", "radix-btn"),
+            tok("kp_par", "( )", "( )", "radix-btn"),
+        ] }
+        PadRow { items: [
+            digit("1"), digit("2"), digit("3"),
+            tok("kp_plus", "+", "+", "radix-btn"),
+            equals_btn(),
+        ] }
+        PadRow { items: [
+            digit("0"), tok("kp_dot", ".", ".", "radix-btn"),
+            tok("kp_pow", "^", "^", "radix-btn"),
+            tok("kp_sqrt", "√", "√", "radix-btn"),
+        ] }
+    ]
+}
+
+fn advanced_rows(inverse: bool, lang: u32) -> Vec<PadRow> {
+    [
+        PadRow { items: [
+            act("kp_inv", "⇧⁻¹", "inverse", "radix-btn inverse-toggle")
+            tok("kp_sq", "x²", "²", "radix-btn")
+            tok("kp_pow", "xʸ", "^", "radix-btn")
+            tok("kp_conj", "conj", "conj(", "radix-btn")
+            tok("kp_invx", "x⁻¹", "⁻¹", "radix-btn")
+            clear_btn(), sup_btn(), sub_btn()
+            tok("kp_div", "÷", "÷", "radix-btn")
+            tok("kp_mod", "mod", "mod ", "radix-btn")
+        ] }
+        PadRow { items: [
+            inv_btn("kp_sin", "sin", "sin(", "sin⁻¹", "asin(", inverse)
+            inv_btn("kp_sinh", "sinh", "sinh(", "sinh⁻¹", "asinh(", inverse)
+            tok("kp_logy", "logᵧ", "log(", "radix-btn")
+            tok("kp_arg", "Arg", "arg(", "radix-btn")
+            tok("kp_round", "[x]", "[ ]", "radix-btn")
+            digit("7"), digit("8"), digit("9")
+            tok("kp_mul", "×", "×", "radix-btn")
+            tok("kp_pct", "%", "%", "radix-btn")
+        ] }
+        PadRow { items: [
+            inv_btn("kp_cos", "cos", "cos(", "cos⁻¹", "acos(", inverse)
+            inv_btn("kp_cosh", "cosh", "cosh(", "cosh⁻¹", "acosh(", inverse)
+            inv_btn("kp_log", "log", "log(", "10ˣ", "10^(", inverse)
+            tok("kp_re", "Re", "re(", "radix-btn")
+            tok("kp_abs", "|x|", "| |", "radix-btn")
+            digit("4"), digit("5"), digit("6")
+            tok("kp_minus", "−", "−", "radix-btn")
+            tok("kp_par", "( )", "( )", "radix-btn")
+        ] }
+        PadRow { items: [
+            inv_btn("kp_tan", "tan", "tan(", "tan⁻¹", "atan(", inverse)
+            inv_btn("kp_tanh", "tanh", "tanh(", "tanh⁻¹", "atanh(", inverse)
+            inv_btn("kp_ln", "ln", "ln(", "eˣ", "e^(", inverse)
+            tok("kp_im", "Im", "im(", "radix-btn")
+            tok("kp_fact", "x!", "!", "radix-btn")
+            digit("1"), digit("2"), digit("3")
+            tok("kp_plus", "+", "+", "radix-btn")
+            equals_btn()
+        ] }
+        PadRow { items: [
+            act("kp_angle", "Deg", "angle", "radix-btn")
+            tok("kp_pi", "π", "π", "radix-btn")
+            tok("kp_e", "e", "e", "radix-btn")
+            tok("kp_i", "i", "i", "radix-btn")
+            act("kp_factor", "a×b", "factor", "radix-btn")
+            digit("0"), tok("kp_dot", ".", ".", "radix-btn")
+            act("kp_vars", "x  ⌄", "vars", "radix-btn")
+            act("kp_fx", "f(x)  ⌄", "fx", "radix-btn")
+        ] }
+    ]
+}
+
+fn financial_rows(inverse: bool, lang: u32) -> Vec<PadRow> {
+    [
+        PadRow { items: [
+            act("kp_inv", "⇧⁻¹", "inverse", "radix-btn inverse-toggle")
+            inv_btn("kp_sq", "x²", "²", "√", "√", inverse)
+            tok("kp_pow", "xʸ", "^", "radix-btn")
+            inv_btn("kp_log", "log", "log(", "10ˣ", "10^(", inverse)
+            inv_btn("kp_ln", "ln", "ln(", "eˣ", "e^(", inverse)
+            clear_btn(), sup_btn(), sub_btn()
+            tok("kp_div", "÷", "÷", "radix-btn")
+            tok("kp_mod", "mod", "mod ", "radix-btn")
+        ] }
+        PadRow { items: [
+            act("fin_Ctrm", "Ctrm", "formula:Ctrm", "radix-btn formula")
+            act("fin_Ddb", "Ddb", "formula:Ddb", "radix-btn formula")
+            act("fin_Fv", "Fv", "formula:Fv", "radix-btn formula")
+            digit("7"), digit("8"), digit("9")
+            tok("kp_mul", "×", "×", "radix-btn")
+            tok("kp_pct", "%", "%", "radix-btn")
+        ] }
+        PadRow { items: [
+            act("fin_Gpm", "Gpm", "formula:Gpm", "radix-btn formula")
+            act("fin_Pmt", "Pmt", "formula:Pmt", "radix-btn formula")
+            act("fin_Pv", "Pv", "formula:Pv", "radix-btn formula")
+            digit("4"), digit("5"), digit("6")
+            tok("kp_minus", "−", "−", "radix-btn")
+            tok("kp_par", "( )", "( )", "radix-btn")
+        ] }
+        PadRow { items: [
+            act("fin_Rate", "Rate", "formula:Rate", "radix-btn formula")
+            act("fin_Sln", "Sln", "formula:Sln", "radix-btn formula")
+            act("fin_Syd", "Syd", "formula:Syd", "radix-btn formula")
+            digit("1"), digit("2"), digit("3")
+            tok("kp_plus", "+", "+", "radix-btn")
+            equals_btn()
+        ] }
+        PadRow { items: [
+            act("fin_Term", tr(lang, "Term"), "formula:Term", "radix-btn formula")
+            act("kp_cc", tr(lang, "Currency Conversion"), "currency_conv", "radix-btn wide")
+            digit("0"), tok("kp_dot", ".", ".", "radix-btn")
+            act("kp_vars", "x  ⌄", "vars", "radix-btn")
+            act("kp_fx", "f(x)  ⌄", "fx", "radix-btn")
+        ] }
+    ]
+}
+
+fn programming_rows(inverse: bool, lang: u32, base: u32, word_bits: u32) -> Vec<PadRow> {
+    let hex = base == 16u32
+    let base_lbl = match base {
+        16u32 => tr(lang, "Hexadecimal")
+        2u32 => tr(lang, "Binary")
+        8u32 => tr(lang, "Octal")
+        _ => tr(lang, "Decimal")
+    }
+    let word_lbl = match word_bits {
+        8u32 => "8-bit"
+        16u32 => "16-bit"
+        32u32 => "32-bit"
+        _ => "64-bit"
+    }
+    [
+        PadRow { items: [
+            act("kp_inv", "⇧⁻¹", "inverse", "radix-btn inverse-toggle")
+            inv_btn("kp_sq", "x²", "²", "√", "√", inverse)
+            tok("kp_pow", "xʸ", "^", "radix-btn")
+            tok("kp_twos", "twos", "twos(", "radix-btn")
+            tok("kp_round", "[x]", "[ ]", "radix-btn")
+            clear_btn(), sup_btn(), sub_btn()
+            tok("kp_div", "÷", "÷", "radix-btn")
+            tok("kp_mod", "mod", "mod ", "radix-btn")
+        ] }
+        PadRow { items: [
+            tok("kp_and", "∧", "∧", "radix-btn")
+            tok("kp_or", "∨", "∨", "radix-btn")
+            tok("kp_logy", "logᵧ", "log(", "radix-btn")
+            tok("kp_swap", "swap", "bswap(", "radix-btn")
+            tok("kp_round2", "[x]", "[ ]", "radix-btn")
+            digit("B"), digit("C"), digit("D"), digit("E"), digit("F")
+            tok("kp_mul", "×", "×", "radix-btn")
+            tok("kp_pct", "%", "%", "radix-btn")
+        ] }
+        PadRow { items: [
+            tok("kp_not", "¬", "¬", "radix-btn")
+            tok("kp_xor", "⊻", "⊻", "radix-btn")
+            inv_btn("kp_log", "log", "log(", "10ˣ", "10^(", inverse)
+            tok("kp_int", "int", "int(", "radix-btn")
+            tok("kp_abs", "|x|", "| |", "radix-btn")
+            digit("6"), digit("7"), digit("8"), digit("9"), digit("A")
+            tok("kp_minus", "−", "−", "radix-btn")
+            tok("kp_par", "( )", "( )", "radix-btn")
+        ] }
+        PadRow { items: [
+            tok("kp_shl", "«", "<<", "radix-btn")
+            tok("kp_shr", "»", ">>", "radix-btn")
+            inv_btn("kp_log2", "log₂", "log2(", "2ˣ", "2^(", inverse)
+            tok("kp_frac", "frac", "frac(", "radix-btn")
+            tok("kp_fact", "x!", "!", "radix-btn")
+            digit("1"), digit("2"), digit("3"), digit("4"), digit("5")
+            tok("kp_plus", "+", "+", "radix-btn")
+            equals_btn()
+        ] }
+        PadRow { items: [
+            act("kp_base", "${base_lbl}  ⌄", "base", "radix-btn")
+            act("kp_word", "${word_lbl}  ⌄", "word", "radix-btn")
+            act("kp_charcode", "á", "charcode", "radix-btn")
+            digit("0"), tok("kp_dot", ".", ".", "radix-btn")
+            act("kp_vars", "x  ⌄", "vars", "radix-btn")
+            act("kp_fx", "f(x)  ⌄", "fx", "radix-btn")
+        ] }
+    ]
+}
+
+fn conv_dot_btn() -> PadBtn {
+    let b = tok("kp_dot", ".", ".", "radix-btn")
+    b.action = "conv_dot"
+    b
+}
+
+fn conversion_rows(cat: u32, slot: str, lang: u32) -> Vec<PadRow> {
+    let hex = cat == 9u32
+    let rows: Vec<PadRow> = [
+        PadRow { items: [
+            act("kp_clear", "C", "conv_clear", "radix-btn")
+            act("kp_swap", "⇅", "conv_swap", "radix-btn")
+            act("kp_bs", "⌫", "conv_bs", "radix-btn")
+        ] }
+        PadRow { items: if hex { [digit("B"), digit("C"), digit("D"), digit("E"), digit("F")] }
+            else { [digit("7"), digit("8"), digit("9")] } }
+        PadRow { items: if hex { [digit("6"), digit("7"), digit("8"), digit("9"), digit("A")] }
+            else { [digit("4"), digit("5"), digit("6")] } }
+        PadRow { items: if hex { [digit("1"), digit("2"), digit("3"), digit("4"), digit("5")] }
+            else { [digit("1"), digit("2"), digit("3")] } }
+        PadRow { items: [
+            digit("0"), conv_dot_btn()
+            act("kp_slot", slot, "conv_slot", "radix-btn")
+        ] }
+    ]
+    rows
+}
+
+/// Localized keypad-button tooltip (docs/02 §11 inventory, porting
+/// src/keypads.rs tooltip strings). Action buttons take precedence; digit
+/// buttons intentionally have no tooltip (reference `digit()` tooltip "").
+pub fn keypad_tooltip(lang: u32, action: str, label: str) -> str {
+    if action == "clear" { return tr(lang, "Clear Display [Escape]") }
+    if action == "conv_clear" { return tr(lang, "Clear") }
+    if action == "conv_swap" { return tr(lang, "Swap Units") }
+    if action == "conv_bs" { return tr(lang, "Backspace") }
+    if action == "conv_dot" { return tr(lang, "Decimal Point") }
+    if action == "conv_slot" {
+        if label == "ⓘ" { return tr(lang, "Exchange Rate Details") }
+        if label == "°′″" { return tr(lang, "Degrees, minutes, seconds") }
+        return ""
+    }
+    if action == "square_inv" { return tr(lang, "Square [Ctrl+2]") }
+    if action == "equals" { return tr(lang, "Calculate [=]") }
+    if action == "super" { return tr(lang, "Superscript Mode [Ctrl]") }
+    if action == "sub" { return tr(lang, "Subscript Mode") }
+    if action == "inverse" { return tr(lang, "Inverse Functions") }
+    if action == "factor" { return tr(lang, "Factorize [Ctrl+F]") }
+    if action == "charcode" { return tr(lang, "Insert Character Code") }
+    if action == "angle" { return tr(lang, "Angle Unit: Degrees") }
+    if action == "currency_conv" { return "" }
+    if action.starts_with("formula:") { return label.clone() }
+    match label {
+        "×" => tr(lang, "Multiply [*]"),
+        "÷" => tr(lang, "Divide [/]"),
+        "−" => tr(lang, "Subtract [-]"),
+        "+" => tr(lang, "Add [+]"),
+        "%" => tr(lang, "Percentage [%]"),
+        "mod" => tr(lang, "Modulus Divide"),
+        "( )" => tr(lang, "Group [()]"),
+        "[x]" => tr(lang, "Round to Nearest Integer [x]"),
+        "|x|" => tr(lang, "Absolute Value [| |]"),
+        "√" => tr(lang, "Square Root [Ctrl+R]"),
+        "^" => tr(lang, "Square / Power [^]"),
+        "x²" => tr(lang, "Square [Ctrl+2]"),
+        "xʸ" => tr(lang, "Power"),
+        "x⁻¹" => tr(lang, "Inverse [Ctrl+I]"),
+        "conj" => tr(lang, "Complex Conjugate"),
+        "sin" | "sin⁻¹" => tr(lang, "Sine"),
+        "cos" | "cos⁻¹" => tr(lang, "Cosine"),
+        "tan" | "tan⁻¹" => tr(lang, "Tangent"),
+        "sinh" | "sinh⁻¹" => tr(lang, "Hyperbolic Sine"),
+        "cosh" | "cosh⁻¹" => tr(lang, "Hyperbolic Cosine"),
+        "tanh" | "tanh⁻¹" => tr(lang, "Hyperbolic Tangent"),
+        "log" | "10ˣ" => tr(lang, "Common Logarithm"),
+        "ln" | "eˣ" => tr(lang, "Natural Logarithm"),
+        "log₂" | "2ˣ" => tr(lang, "Binary Logarithm"),
+        "logᵧ" => tr(lang, "Logarithm log(x;base)"),
+        "Arg" => tr(lang, "Complex Argument"),
+        "Re" => tr(lang, "Real Part"),
+        "Im" => tr(lang, "Imaginary Part"),
+        "x!" => tr(lang, "Factorial [!]"),
+        "π" => tr(lang, "Pi [Ctrl+P]"),
+        "e" => tr(lang, "Euler's Number"),
+        "i" => tr(lang, "Imaginary Unit"),
+        "." => tr(lang, "Decimal Point [.]"),
+        "twos" => tr(lang, "Two's Complement"),
+        "swap" => tr(lang, "Swap Endianness"),
+        "∧" => tr(lang, "Bitwise AND"),
+        "∨" => tr(lang, "Bitwise OR"),
+        "⊻" => tr(lang, "Bitwise Exclusive OR"),
+        "¬" => tr(lang, "Bitwise NOT"),
+        "«" => tr(lang, "Left Shift [<<]"),
+        "»" => tr(lang, "Right Shift [>>]"),
+        "int" => tr(lang, "Integer Part"),
+        "frac" => tr(lang, "Fractional Part"),
+        "Deg" | "Rad" | "Grad" => tr(lang, "Angle Unit: Degrees"),
+        _ => ""
+    }
+}
+
+pub fn keypad(mode: u32, inverse: bool, base: u32, cat: u32, slot: str, lang: u32, word_bits: u32) -> Vec<PadRow> {
+    match mode {
+        0u32 => basic_rows()
+        1u32 => advanced_rows(inverse, lang)
+        2u32 => financial_rows(inverse, lang)
+        3u32 => programming_rows(inverse, lang, base, word_bits)
+        4u32 => conversion_rows(cat, slot, lang)
+        _ => []
+    }
+}
+
+/// f(x) picker: (category, label, token) triples.
+pub fn function_catalog() -> Vec<(str, str, str)> {
+    let out: Vec<(str, str, str)> = []
+    let items: Vec<(str, str, str)> = [
+        ("Basic Equations", "+", "+")
+        ("Basic Equations", "−", "−")
+        ("Basic Equations", "×", "×")
+        ("Basic Equations", "÷", "÷")
+        ("Basic Equations", "mod", "mod ")
+        ("Basic Equations", "%", "%")
+        ("Basic Equations", "x²", "²")
+        ("Basic Equations", "xʸ", "^")
+        ("Basic Equations", "x!", "!")
+        ("Basic Equations", "√", "√(")
+        ("Trigonometry", "sin", "sin(")
+        ("Trigonometry", "cos", "cos(")
+        ("Trigonometry", "tan", "tan(")
+        ("Trigonometry", "sin⁻¹", "asin(")
+        ("Trigonometry", "cos⁻¹", "acos(")
+        ("Trigonometry", "tan⁻¹", "atan(")
+        ("Hyperbolic", "sinh", "sinh(")
+        ("Hyperbolic", "cosh", "cosh(")
+        ("Hyperbolic", "tanh", "tanh(")
+        ("Hyperbolic", "sinh⁻¹", "asinh(")
+        ("Hyperbolic", "cosh⁻¹", "acosh(")
+        ("Hyperbolic", "tanh⁻¹", "atanh(")
+        ("Logarithms", "ln", "ln(")
+        ("Logarithms", "log", "log(")
+        ("Logarithms", "log₂", "log2(")
+        ("Logarithms", "log₁₀", "log10(")
+        ("Logarithms", "eˣ", "e^(")
+        ("Logarithms", "10ˣ", "10^(")
+        ("Rounding", "[x]", "[]")
+        ("Rounding", "|x|", "||")
+        ("Rounding", "int", "int(")
+        ("Rounding", "frac", "frac(")
+        ("Rounding", "floor", "floor(")
+        ("Rounding", "ceil", "ceil(")
+        ("Rounding", "round", "round(")
+        ("Complex", "Re", "re(")
+        ("Complex", "Im", "im(")
+        ("Complex", "Arg", "arg(")
+        ("Complex", "conj", "conj(")
+        ("Bitwise", "∧", "∧")
+        ("Bitwise", "∨", "∨")
+        ("Bitwise", "⊻", "⊻")
+        ("Bitwise", "¬", "¬")
+        ("Bitwise", "«", "<<")
+        ("Bitwise", "»", ">>")
+        ("Bitwise", "twos", "twos(")
+        ("Bitwise", "swap", "bswap(")
+        ("Constants", "π", "π")
+        ("Constants", "e", "e")
+        ("Constants", "i", "i")
+    ]
+    let i: u64 = 0u64
+    while i < items.len() {
+        out.push(items[i].clone())
+        i += 1u64
+    }
+    out
+}
+
+test "keypad_basic_rows_and_catalog" {
+    let rows = keypad(0u32, false, 10u32, 7u32, "", 0u32, 64u32)
+    assert rows.len() == 5u64
+    assert rows[0u64].items[0u64].action == "clear"
+    assert rows[3u64].items[4u64].action == "equals"
+    assert function_catalog().len() > 40u64
+    let adv = keypad(1u32, true, 10u32, 7u32, "", 0u32, 64u32)
+    assert adv[1u64].items[0u64].label == "sin⁻¹"
+    let conv = keypad(4u32, false, 10u32, 7u32, "", 0u32, 64u32)
+    assert conv.len() == 5u64
+    assert conv[0u64].items[0u64].label == "C"
+    assert keypad(5u32, false, 10u32, 7u32, "", 0u32, 64u32).len() == 0u64
+    let conv_hex = keypad(4u32, false, 10u32, 9u32, "", 0u32, 64u32)
+    assert conv_hex[1u64].items.len() == 5u64
+    // Reference programming keypad inserts glyph operators, not ASCII
+    // spellings (the parser accepts only glyphs).
+    let prog = keypad(3u32, false, 16u32, 7u32, "", 0u32, 64u32)
+    assert prog[1u64].items[0u64].token == "∧"
+    assert prog[1u64].items[1u64].token == "∨"
+    assert prog[2u64].items[0u64].token == "¬"
+    assert prog[2u64].items[1u64].token == "⊻"
+    // Advanced x² is not inverted; financial/programming x²/√ share the
+    // Square [Ctrl+2] tooltip.
+    let adv_inv = keypad(1u32, true, 10u32, 7u32, "", 0u32, 64u32)
+    assert adv_inv[0u64].items[1u64].label == "x²"
+    assert adv_inv[0u64].items[1u64].token == "²"
+    let fin_inv = keypad(2u32, true, 10u32, 7u32, "", 0u32, 64u32)
+    assert fin_inv[0u64].items[1u64].label == "√"
+    assert keypad_tooltip(0u32, fin_inv[0u64].items[1u64].action.clone(), fin_inv[0u64].items[1u64].label.clone()) == "Square [Ctrl+2]"
+    // Conversion dot uses the short reference tooltip.
+    assert conv[4u64].items[1u64].action == "conv_dot"
+    assert keypad_tooltip(0u32, "conv_dot", ".") == "Decimal Point"
+    assert keypad_tooltip(0u32, "conv_dot", ".") == tr(0u32, "Decimal Point")
+    assert keypad_tooltip(1u32, "conv_dot", ".") == "Przecinek dziesiętny"
+    assert keypad_tooltip(0u32, "currency_conv", "Currency Conversion") == ""
+    assert keypad_tooltip(0u32, "", "x²") == "Square [Ctrl+2]"
+}

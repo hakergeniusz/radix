@@ -1,0 +1,179 @@
+/// Character-level entry edit log, porting the EditOp insert/delete
+/// bookkeeping of src/entry.rs (docs/08 §5). Positions are Unicode scalar
+/// (char) offsets; each op records exactly the inserted/deleted text so undo
+/// and redo apply the inverse/forward operation at that boundary.
+namespace radix
+
+@derive(Eq, Show)
+pub enum EditOp {
+    /// Text inserted at char offset.
+    Insert { pos: u64, text: str }
+    /// Text deleted at char offset.
+    Delete { pos: u64, text: str }
+}
+
+pub fn char_count(text: str) -> u64 {
+    let n: u64 = 0u64
+    for _ in text.chars() { n += 1u64 }
+    n
+}
+
+/// Byte offset of a char offset (clamped to the string length).
+pub fn byte_for_char(text: str, pos: u64) -> u64 {
+    let seen: u64 = 0u64
+    let i: u64 = 0u64
+    while i < text.len() {
+        if seen == pos { return i }
+        i += 1u64
+        while i < text.len() && (text.byte(i) & 0xC0u8) == 0x80u8 { i += 1u64 }
+        seen += 1u64
+    }
+    text.len()
+}
+
+pub fn slice_chars(text: str, start: u64, end: u64) -> str {
+    let sb = byte_for_char(text, start)
+    let eb = byte_for_char(text, end)
+    if eb <= sb { return "" }
+    text[sb..eb].clone()
+}
+
+pub fn insert_at_char(text: str, pos: u64, insert: str) -> str {
+    let b = byte_for_char(text, pos)
+    let out = std.bytes.Bytes.new()
+    out.push_str(text[0u64..b].clone())
+    out.push_str(insert)
+    out.push_str(text[b..text.len()].clone())
+    out.to_str() ?? ""
+}
+
+pub fn delete_chars(text: str, pos: u64, count: u64) -> str {
+    let total = char_count(text)
+    let p = if pos > total { total } else { pos }
+    let q = p + count
+    let e = if q > total { total } else { q }
+    let sb = byte_for_char(text, p)
+    let eb = byte_for_char(text, e)
+    let out = std.bytes.Bytes.new()
+    out.push_str(text[0u64..sb].clone())
+    out.push_str(text[eb..text.len()].clone())
+    out.to_str() ?? ""
+}
+
+pub fn EditOp.is_insert(op: EditOp) -> bool {
+    match op {
+        .Insert { .. } => true
+        .Delete { .. } => false
+    }
+}
+
+/// Inserted text for an Insert op, empty for Delete.
+pub fn EditOp.op_text(op: EditOp) -> str {
+    match op {
+        .Insert { text, .. } => text.clone()
+        .Delete { .. } => ""
+    }
+}
+
+pub fn op_text_len(op: EditOp) -> u64 {
+    match op {
+        .Insert { text, .. } => char_count(text)
+        .Delete { text, .. } => char_count(text)
+    }
+}
+
+/// Apply the inverse of `op` (undo).
+pub fn apply_undo(text: str, op: EditOp) -> str {
+    match op {
+        .Insert { pos, text: ins } => delete_chars(text, pos, char_count(ins))
+        .Delete { pos, text: del } => insert_at_char(text, pos, del)
+    }
+}
+
+/// Apply `op` forward (redo).
+pub fn apply_redo(text: str, op: EditOp) -> str {
+    match op {
+        .Insert { pos, text: ins } => insert_at_char(text, pos, ins)
+        .Delete { pos, text: del } => delete_chars(text, pos, char_count(del))
+    }
+}
+
+/// Caret boundary after undoing `op`.
+pub fn caret_after_undo(op: EditOp) -> u64 {
+    match op {
+        .Insert { pos, .. } => pos
+        .Delete { pos, text: del } => pos + char_count(del)
+    }
+}
+
+/// Caret boundary after redoing `op`.
+pub fn caret_after_redo(op: EditOp) -> u64 {
+    match op {
+        .Insert { pos, text: ins } => pos + char_count(ins)
+        .Delete { pos, .. } => pos
+    }
+}
+
+/// Minimal GTK-style edit log for a full-text change: the buffer emits a
+/// delete-range then insert-text, so a replacement records Delete first and
+/// Insert second at the same char offset.
+pub fn diff_edit_ops(old: str, new: str) -> Vec<EditOp> {
+    let ops: Vec<EditOp> = []
+    let oc: Vec<u32> = []
+    for c in old.chars() { oc.push(c.to_u64().to_u32()) }
+    let nc: Vec<u32> = []
+    for c in new.chars() { nc.push(c.to_u64().to_u32()) }
+    let pre_max = if oc.len() < nc.len() { oc.len() } else { nc.len() }
+    let pre: u64 = 0u64
+    while pre < pre_max && oc[pre] == nc[pre] { pre += 1u64 }
+    let suf: u64 = 0u64
+    while suf < oc.len() - pre && suf < nc.len() - pre
+        && oc[oc.len() - 1u64 - suf] == nc[nc.len() - 1u64 - suf] {
+        suf += 1u64
+    }
+    let old_end = oc.len() - suf
+    let new_end = nc.len() - suf
+    if old_end > pre {
+        ops.push(EditOp.Delete { pos: pre, text: slice_chars(old, pre, old_end) })
+    }
+    if new_end > pre {
+        ops.push(EditOp.Insert { pos: pre, text: slice_chars(new, pre, new_end) })
+    }
+    ops
+}
+
+test "edit_ops_diff_and_undo_redo" {
+    let t1 = diff_edit_ops("22", "224")
+    assert t1.len() == 1u64
+    assert t1[0u64] == EditOp.Insert { pos: 2u64, text: "4" }
+    assert apply_undo("224", t1[0u64]) == "22"
+    assert apply_redo("22", t1[0u64]) == "224"
+    assert caret_after_undo(t1[0u64]) == 2u64
+    assert caret_after_redo(t1[0u64]) == 3u64
+
+    let d1 = diff_edit_ops("224", "22")
+    assert d1.len() == 1u64
+    assert d1[0u64] == EditOp.Delete { pos: 2u64, text: "4" }
+    assert apply_undo("22", d1[0u64]) == "224"
+    assert apply_redo("224", d1[0u64]) == "22"
+    assert caret_after_undo(d1[0u64]) == 3u64
+    assert caret_after_redo(d1[0u64]) == 2u64
+
+    // Selection replacement emits delete then insert.
+    let r = diff_edit_ops("abcdef", "abXYef")
+    assert r.len() == 2u64
+    assert r[0u64] == EditOp.Delete { pos: 2u64, text: "cd" }
+    assert r[1u64] == EditOp.Insert { pos: 2u64, text: "XY" }
+    let after_undo_insert = apply_undo("abXYef", r[1u64])
+    assert after_undo_insert == "abef"
+    assert apply_undo(after_undo_insert, r[0u64]) == "abcdef"
+
+    // UTF-8 scalar offsets (DMS glyphs are 2-3 bytes).
+    let u = diff_edit_ops("12°", "12°′")
+    assert u.len() == 1u64
+    assert u[0u64] == EditOp.Insert { pos: 3u64, text: "′" }
+    assert apply_undo("12°′", u[0u64]) == "12°"
+    let ub = diff_edit_ops("12°′", "12°")
+    assert ub[0u64] == EditOp.Delete { pos: 3u64, text: "′" }
+    assert apply_undo("12°", ub[0u64]) == "12°′"
+}

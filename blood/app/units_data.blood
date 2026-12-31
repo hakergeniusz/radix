@@ -1,0 +1,82 @@
+/// Generated unit tables ported from src/data/units.rs (categories 0,1,3,4,5,6,7,8,10,11,13).
+/// Temperature (12), Number Base (9) and Currency (2) are special-cased in convert.blood.
+namespace radix
+
+pub fn units_for(cat: u32) -> Vec<(str, f64)> {
+    match cat {
+        0u32 => [("Degrees (Decimal)", 0.017453292519943295f64), ("Degrees (D°M'S\")", 0.017453292519943295f64), ("Radians", 1f64), ("Gradians", 0.015707963267948967f64)],
+        1u32 => [("Square Kilometers", 1000000f64), ("Square Miles", 2589988.110336f64), ("Hectares", 10000f64), ("Acres", 4046.8564224f64), ("Square Meters", 1f64), ("Square Yards", 0.83612736f64), ("Square Feet", 0.09290304f64), ("Square Inches", 0.00064516f64), ("Square Centimeters", 0.0001f64), ("Square Millimeters", 0.000001f64)],
+        3u32 => [("Terabytes", 1000000000000f64), ("Tebibytes", 1099511627776f64), ("Gigabytes", 1000000000f64), ("Gibibytes", 1073741824f64), ("Megabytes", 1000000f64), ("Mebibytes", 1048576f64), ("Kilobytes", 1000f64), ("Kibibytes", 1024f64), ("Bytes", 1f64), ("Bits", 0.125f64)],
+        4u32 => [("Years", 31556952f64), ("Months", 2629746f64), ("Weeks", 604800f64), ("Days", 86400f64), ("Hours", 3600f64), ("Minutes", 60f64), ("Seconds", 1f64), ("Milliseconds", 0.001f64), ("Microseconds", 0.000001f64), ("Nanoseconds", 0.000000001f64)],
+        5u32 => [("Kilowatt Hours", 3600000f64), ("Megajoules", 1000000f64), ("Kilocalories", 4184f64), ("Kilojoules", 1000f64), ("Calories", 4.184f64), ("Joules", 1f64), ("Millijoules", 0.001f64), ("Electronvolts", 0.0000000000000000001602176634f64)],
+        6u32 => [("Gigahertz", 1000000000f64), ("Megahertz", 1000000f64), ("Kilohertz", 1000f64), ("Hertz", 1f64), ("Millihertz", 0.001f64)],
+        7u32 => [("Parsecs", 30857000000000000f64), ("Light Years", 9460700000000000f64), ("Astronomical Units", 149597870700f64), ("Rack Units", 0.04445f64), ("Nautical Miles", 1852f64), ("Miles", 1609.344f64), ("Kilometers", 1000f64), ("Cables", 185.2f64), ("Fathoms", 1.8288f64), ("Meters", 1f64), ("Yards", 0.9144f64), ("Feet", 0.3048f64), ("Inches", 0.0254f64), ("Centimeters", 0.01f64), ("Millimeters", 0.001f64), ("Micrometers", 0.000001f64), ("Nanometers", 0.000000001f64), ("Desktop Publishing Points", 0.000352777777777777777f64)],
+        8u32 => [("Tonnes", 1000f64), ("Stone", 6.35029318f64), ("Kilograms", 1f64), ("Pounds", 0.45359237f64), ("Ounces", 0.028349523125f64), ("Grams", 0.001f64), ("Carats", 0.0002f64), ("Milligrams", 0.000001f64), ("Micrograms", 0.000000001f64)],
+        10u32 => [("Atmospheres", 101325f64), ("Bars", 100000f64), ("PSI", 6894.757293168f64), ("Millimeters of Mercury", 133.322387415f64), ("Torr", 133.32236842105263f64), ("Kilopascals", 1000f64), ("Millibars", 100f64), ("Pascals", 1f64)],
+        11u32 => [("Kilometers per Second", 1000f64), ("Meters per Second", 1f64), ("Knots", 0.5144444444444445f64), ("Miles per Hour", 0.44704f64), ("Feet per Second", 0.3048f64), ("Kilometers per Hour", 0.2777777777777778f64)],
+        13u32 => [("Cubic Meters", 1f64), ("Cubic Feet", 0.028316846592f64), ("Imperial Gallons", 0.00454609f64), ("Gallons", 0.003785411784f64), ("Liters", 0.001f64), ("Quarts", 0.000946352946f64), ("Imperial Pints", 0.00056826125f64), ("Pints", 0.000473176473f64), ("Cups", 0.0002365882365f64), ("Fluid Ounces", 0.0000295735295625f64), ("Imperial Fluid Ounces", 0.0000284130625f64), ("Cubic Inches", 0.000016387064f64), ("Tablespoons", 0.00001478676478125f64), ("Teaspoons", 0.00000492892159375f64), ("Milliliters", 0.000001f64)],
+        _ => [],
+    }
+}
+
+pub fn unit_factor(cat: u32, name: str) -> f64 {
+    let us = units_for(cat)
+    let i: u64 = 0u64
+    while i < us.len() {
+        if us[i].0 == name { return us[i].1 }
+        i += 1u64
+    }
+    1.0
+}
+
+pub fn unit_names(cat: u32) -> Vec<str> {
+    let us = units_for(cat)
+    let out: Vec<str> = []
+    let i: u64 = 0u64
+    while i < us.len() {
+        out.push(us[i].0.clone())
+        i += 1u64
+    }
+    out
+}
+
+pub fn unit_index(names: [str], want: str) -> u32 {
+    let i: u64 = 0u64
+    while i < names.len() {
+        if names[i] == want { return i.to_u32() }
+        i += 1u64
+    }
+    0u32
+}
+test "unit_and_currency_datasets_match_reference" {
+    assert units_for(0u32).len() == 4u64
+    assert units_for(1u32).len() == 10u64
+    assert units_for(3u32).len() == 10u64
+    assert units_for(4u32).len() == 10u64
+    assert units_for(5u32).len() == 8u64
+    assert units_for(6u32).len() == 5u64
+    assert units_for(7u32).len() == 18u64
+    assert units_for(7u32)[0u64].0 == "Parsecs"
+    assert units_for(7u32)[17u64].0 == "Desktop Publishing Points"
+    assert units_for(8u32).len() == 9u64
+    assert units_for(10u32).len() == 8u64
+    assert units_for(11u32).len() == 6u64
+    assert units_for(13u32).len() == 15u64
+    assert unit_factor(7u32, "Kilometers") == 1000.0
+    assert unit_factor(7u32, "Miles") == 1609.344
+    assert unit_factor(13u32, "Milliliters") == 0.000001
+    assert unit_factor(5u32, "Electronvolts") == 0.0000000000000000001602176634
+    assert unit_index(unit_names(7u32), "Meters") == 9u32
+    let cs = currencies()
+    assert cs.len() == 156u64
+    assert cs[0u64].0 == "AED" && cs[0u64].1 == "UAE Dirham" && cs[0u64].2 == "د.إ"
+    assert cs[155u64].0 == "ZWL" && cs[155u64].1 == "Zimbabwean Dollar"
+    assert currency_code_for_name("US Dollar") == "USD"
+    assert currency_code_for_name("USD") == "USD"
+    assert currency_name_for_code("PLN") == "Polish Zloty"
+    assert currency_name_for_code("XXX") == "XXX"
+    assert fallback_rate("EUR") == 0.92f64
+    assert fallback_rate("US Dollar") == 1.0f64
+    assert fallback_rate("Unknown") == 0.0f64
+    assert currency_names().len() == 156u64
+}

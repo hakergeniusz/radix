@@ -1,0 +1,315 @@
+/// f(x) / x picker catalogs (docs/05, docs/02 §10), the custom-function
+/// builder template, and currency auto-completion matching (docs/08 §6),
+/// porting the catalog parts of crates/radix-engine/src/functions.rs,
+/// src/popovers.rs and src/data/currency.rs.
+namespace radix
+
+pub struct FnInfo {
+    pub name: str = ""
+    pub template: str = ""
+    pub desc: str = ""
+}
+
+pub struct FnCat {
+    pub name: str = ""
+    pub functions: Vec<FnInfo> = []
+}
+
+pub struct ConstInfo {
+    pub name: str = ""
+    pub glyph: str = ""
+    pub typed: str = ""
+    pub desc: str = ""
+}
+
+pub struct ConstCat {
+    pub name: str = ""
+    pub constants: Vec<ConstInfo> = []
+}
+
+fn fn_item(name: str, template: str, desc: str) -> FnInfo {
+    FnInfo { name: name.clone(), template: template.clone(), desc: desc.clone() }
+}
+
+fn con_item(name: str, glyph: str, typed: str, desc: str) -> ConstInfo {
+    ConstInfo { name: name.clone(), glyph: glyph.clone(), typed: typed.clone(), desc: desc.clone() }
+}
+
+/// Function picker categories in docs/05 §1 order.
+pub fn function_categories() -> Vec<FnCat> {
+    let out: Vec<FnCat> = []
+    out.push(FnCat { name: "Trigonometry", functions: [
+        fn_item("sin", "sin(", "sin(x) — sine of x")
+        fn_item("cos", "cos(", "cos(x) — cosine of x")
+        fn_item("tan", "tan(", "tan(x) — tangent of x")
+        fn_item("asin", "sin⁻¹(", "asin(x) — inverse sine (typed as asin)")
+        fn_item("acos", "cos⁻¹(", "acos(x) — inverse cosine (typed as acos)")
+        fn_item("atan", "tan⁻¹(", "atan(x) — inverse tangent (typed as atan)")
+        fn_item("sinh", "sinh(", "sinh(x) — hyperbolic sine")
+        fn_item("cosh", "cosh(", "cosh(x) — hyperbolic cosine")
+        fn_item("tanh", "tanh(", "tanh(x) — hyperbolic tangent")
+    ] })
+    out.push(FnCat { name: "Complex", functions: [
+        fn_item("conj", "conj(", "conj(x) — complex conjugate")
+        fn_item("arg", "arg(", "arg(x) — argument (phase angle)")
+        fn_item("re", "re(", "re(x) — real part")
+        fn_item("im", "im(", "im(x) — imaginary part")
+    ] })
+    out.push(FnCat { name: "Programming", functions: [
+        fn_item("twos", "twos(", "twos(x) — two's complement (also prefix: twos 5)")
+        fn_item("bswap", "bswap(", "bswap(x) — byte swap (also prefix: bswap 255)")
+        fn_item("mod", "mod(", "mod(x;y) — modulo (infix: x mod y)")
+        fn_item("modexp", "modexp(", "modexp(x;y;p) — modular exponentiation")
+    ] })
+    out.push(FnCat { name: "Rounding", functions: [
+        fn_item("round", "round(", "round(x) — nearest integer, halves away from zero")
+        fn_item("floor", "floor(", "floor(x) — largest integer ≤ x")
+        fn_item("ceil", "ceil(", "ceil(x) — smallest integer ≥ x")
+        fn_item("int", "int(", "int(x) — truncate toward zero")
+        fn_item("frac", "frac(", "frac(x) — fractional part, sign of x")
+    ] })
+    out.push(FnCat { name: "Statistics", functions: [
+        fn_item("sum", "sum(", "sum(x₁;x₂;…) — sum of arguments")
+        fn_item("sumsq", "sumsq(", "sumsq(x₁;x₂;…) — sum of squares")
+        fn_item("average", "average(", "average(x₁;x₂;…) — arithmetic mean")
+        fn_item("median", "median(", "median(x₁;x₂;…) — middle value")
+        fn_item("min", "min(", "min(x₁;x₂;…) — smallest argument")
+        fn_item("max", "max(", "max(x₁;x₂;…) — largest argument")
+        fn_item("stdev", "stdev(", "stdev(x₁;x₂;…) — sample standard deviation (n−1)")
+        fn_item("stdevp", "stdevp(", "stdevp(x₁;x₂;…) — population standard deviation (n)")
+        fn_item("var", "var(", "var(x₁;x₂;…) — sample variance (n−1)")
+    ] })
+    out.push(FnCat { name: "Sundry", functions: [
+        fn_item("abs", "abs(", "abs(x) — absolute value (|x|)")
+        fn_item("exp", "exp(", "exp(x) — e to the power of x")
+        fn_item("sqrt", "sqrt(", "sqrt(x) — square root (√ prefix also accepted)")
+    ] })
+    out
+}
+
+/// Constant picker categories in docs/02 §10 inventory order.
+pub fn constant_categories() -> Vec<ConstCat> {
+    let out: Vec<ConstCat> = []
+    out.push(ConstCat { name: "Mathematics", constants: [
+        con_item("Euler's Number", "e", "e", "e = 2.718281828…")
+        con_item("Pi", "π", "pi", "π = 3.141592654…")
+        con_item("Tau", "τ", "tau", "τ = 2π = 6.283185307…")
+        con_item("Golden Ratio", "φ", "", "φ = (1+√5)/2 = 1.618033989… (no typed name)")
+    ] })
+    out.push(ConstCat { name: "Electromagnetism", constants: [
+        con_item("Speed of Light", "c₀", "", "c = 299792458 m/s")
+        con_item("Elementary Charge", "е", "", "q = 1.602176634×10⁻¹⁹ C")
+        con_item("Magnetic Constant", "μ₀", "", "μ₀ = 1.25663706127×10⁻⁶ N/A²")
+        con_item("Electric Constant", "ε₀", "", "ε₀ = 8.8541878128×10⁻¹² F/m")
+        con_item("Vacuum Impedance", "Z₀", "", "Z₀ = 376.730313412 Ω")
+    ] })
+    out.push(ConstCat { name: "Atomic & Nuclear", constants: [
+        con_item("Planck's Constant", "h", "", "h = 6.62607015×10⁻³⁴ J·Hz⁻¹")
+        con_item("Fine-Structure Constant", "α", "", "α = 7.2973525643×10⁻³")
+        con_item("Electron Mass", "mₑ", "", "mₑ = 9.1093837139×10⁻³¹ kg")
+        con_item("Proton Mass", "mₚ", "", "mₚ = 1.67262192595×10⁻²⁷ kg")
+    ] })
+    out.push(ConstCat { name: "Thermodynamics", constants: [
+        con_item("Boltzmann Constant", "k", "", "k = 1.380649×10⁻²³ J/K")
+        con_item("Atomic Mass Unit", "mᵤ", "", "mᵤ = 1.66053906892×10⁻²⁷ kg")
+        con_item("Molar Gas Constant", "R", "", "R = 8.31446261815324 J/(mol·K)")
+        con_item("Stefan-Boltzmann Constant", "σ", "", "σ = 5.670374419×10⁻⁸ W/(m²·K⁴)")
+        con_item("Avogadro's Number", "Nᴀ", "", "NA = 6.02214076×10²³ mol⁻¹")
+    ] })
+    out.push(ConstCat { name: "Gravitation", constants: [
+        con_item("Gravitational Constant", "G", "", "G = 6.67430×10⁻¹¹ m³/(kg·s²)")
+        con_item("Earth Acceleration", "g", "", "g = 9.80665 m/s²")
+    ] })
+    out
+}
+
+/// Parameter names offered by the f(x) builder (constants avoided).
+pub fn param_name(i: u64) -> str {
+    let names: Vec<str> = ["x", "y", "z", "a", "b", "d", "u", "v", "w", "s", "t", "n"]
+    if i < names.len() { return names[i].clone() }
+    "p${i + 1u64}"
+}
+
+/// Build the `name(x; y) = ` definition template, or None for an invalid
+/// name (must be non-empty ASCII letters or `_`, lowercased).
+pub fn fx_builder_template(raw_name: str, count: u32) -> Option<str> {
+    let name = lower_ascii(raw_name.trim())
+    if name.is_empty() { return .None }
+    let i: u64 = 0u64
+    while i < name.len() {
+        let c = name.byte(i)
+        let ok = (c >= 97u8 && c <= 122u8) || c == 95u8
+        if !ok { return .None }
+        i += 1u64
+    }
+    let n = if count < 1u32 { 1u32 } else { count }
+    if n > 12u32 { n = 12u32 }
+    let body = std.bytes.Bytes.new()
+    body.push_str(name)
+    body.push_str("(")
+    let k: u64 = 0u64
+    while k < n.to_u64() {
+        if k > 0u64 { body.push_str("; ") }
+        body.push_str(param_name(k))
+        k += 1u64
+    }
+    body.push_str(") = ")
+    return .Some(body.to_str() ?? "")
+}
+
+/// Display label for a user-defined function, e.g. `f(x; y)`.
+pub fn user_fn_label(name: str, params: Vec<str>) -> str {
+    let body = std.bytes.Bytes.new()
+    body.push_str(name.clone())
+    body.push_str("(")
+    let i: u64 = 0u64
+    while i < params.len() {
+        if i > 0u64 { body.push_str("; ") }
+        body.push_str(params[i].clone())
+        i += 1u64
+    }
+    body.push_str(")")
+    body.to_str() ?? name
+}
+
+/// Flat name search across all function categories.
+pub fn search_functions(query: str) -> Vec<FnInfo> {
+    let q = lower_ascii(query.trim())
+    let out: Vec<FnInfo> = []
+    if q.is_empty() { return out }
+    for cat in function_categories() {
+        for f in cat.functions {
+            if lower_ascii(f.name.clone()).contains(q) {
+                out.push(f.clone())
+            }
+        }
+    }
+    out
+}
+
+/// Trailing ASCII-letter token at the end of the entry, as (start_byte, token).
+pub fn trailing_alpha_token(text: str) -> (u64, str) {
+    let n = text.len()
+    let i = n
+    while i > 0u64 {
+        let c = text.byte(i - 1u64)
+        let letter = (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8)
+        if !letter { break }
+        i -= 1u64
+    }
+    (i, text[i..].clone())
+}
+
+/// Case-insensitive prefix match on currency name/code, sorted by name.
+/// `show` honors the persisted "All"/"Favorites" preference.
+pub fn matching_currencies(token: str, show: str, favorites: Vec<str>) -> Vec<(str, str, str)> {
+    let p = lower_ascii(token)
+    let out: Vec<(str, str, str)> = []
+    for c in currencies() {
+        let code = c.0
+        if show == "favorites" {
+            let starred = false
+            let fi: u64 = 0u64
+            while fi < favorites.len() {
+                if favorites[fi] == code { starred = true }
+                fi += 1u64
+            }
+            if !starred { continue }
+        }
+        let name_l = lower_ascii(c.1.clone())
+        let code_l = lower_ascii(code.clone())
+        if name_l.starts_with(p.clone()) || code_l.starts_with(p.clone()) {
+            out.push(c.clone())
+        }
+    }
+    out.sort_by({ (a: (str, str, str), b: (str, str, str)) -> Ordering =>
+        let al = lower_ascii(a.1.clone())
+        let bl = lower_ascii(b.1.clone())
+        if al < bl { .Less } else if al > bl { .Greater } else { .Equal }
+    })
+    out
+}
+
+pub fn completion_detail(name: str, symbol: str, display: str) -> str {
+    if display == "code" { symbol.clone() } else { "${name} - ${symbol}" }
+}
+
+/// Suggestions shown above the entry as (code, label). The label carries the
+/// code and its configured detail line.
+pub fn completion_suggestions(
+    text: str, show: str, display: str, favorites: Vec<str>
+) -> Vec<(str, str)> {
+    let pair = trailing_alpha_token(text)
+    if pair.1.is_empty() {
+        let none: Vec<(str, str)> = []
+        return none
+    }
+    let matches = matching_currencies(pair.1, show, favorites)
+    let out: Vec<(str, str)> = []
+    let limit = if matches.len() < 8u64 { matches.len() } else { 8u64 }
+    let i: u64 = 0u64
+    while i < limit {
+        let m = matches[i].clone()
+        let detail = completion_detail(m.1, m.2, display)
+        out.push((m.0.clone(), "${m.0}  ${detail}"))
+        i += 1u64
+    }
+    out
+}
+
+/// Replace the trailing ASCII-letter token with the accepted code.
+pub fn apply_completion(text: str, code: str) -> str {
+    let pair = trailing_alpha_token(text)
+    if pair.0 == text.len() { return text.clone() }
+    "${text[0u64..pair.0]}${code}"
+}
+
+test "catalogs_and_pickers" {
+    let cats = function_categories()
+    assert cats.len() == 6u64
+    assert cats[0u64].name == "Trigonometry"
+    assert cats[0u64].functions.len() == 9u64
+    assert cats[0u64].functions[3u64].template == "sin⁻¹("
+    assert cats[5u64].name == "Sundry"
+    let ccats = constant_categories()
+    assert ccats.len() == 5u64
+    assert ccats[1u64].name == "Electromagnetism"
+    assert ccats[0u64].constants[1u64].glyph == "π"
+    assert ccats[0u64].constants[2u64].typed == "tau"
+    assert param_name(0u64) == "x"
+    assert param_name(12u64) == "p13"
+    assert fx_builder_template("F", 2u32) == .Some("f(x; y) = ")
+    assert fx_builder_template("bad name", 1u32) is .None
+    assert fx_builder_template("", 1u32) is .None
+    let found = search_functions("sin")
+    assert found.len() >= 3u64
+    assert found[0u64].name == "sin"
+    // Reference catalog descriptions include the prefix-form note.
+    let pr = cats[2u64].functions
+    assert pr[0u64].desc == "twos(x) — two's complement (also prefix: twos 5)"
+    assert pr[1u64].desc == "bswap(x) — byte swap (also prefix: bswap 255)"
+}
+
+test "currency_autocompletion" {
+    let pair = trailing_alpha_token("100 US D")
+    assert pair.0 == 7u64
+    assert pair.1 == "D"
+    let empty = trailing_alpha_token("12+")
+    assert empty.1 == ""
+    let all = matching_currencies("us d", "all", [])
+    assert all.len() > 0u64
+    // Empty prefix lists the whole catalog sorted by name (reference
+    // currency::matching), while completion_suggestions stays silent.
+    let empty_prefix = matching_currencies("", "all", [])
+    assert empty_prefix.len() == currencies().len()
+    assert completion_suggestions("12+", "all", "name", []).len() == 0u64
+    let fav = matching_currencies("us", "favorites", ["USD"])
+    assert fav.len() == 1u64 && fav[0u64].0 == "USD"
+    assert completion_detail("Danish Krone", "kr", "name") == "Danish Krone - kr"
+    assert completion_detail("Danish Krone", "kr", "code") == "kr"
+    let sugs = completion_suggestions("US D", "all", "name", [])
+    assert sugs.len() > 0u64
+    assert apply_completion("US D", "DKK") == "US DKK"
+    assert apply_completion("us", "USD") == "USD"
+    assert apply_completion("12+", "USD") == "12+"
+}

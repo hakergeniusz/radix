@@ -1,0 +1,250 @@
+/// Financial formula dialogs and character-code helper, porting src/dialogs.rs.
+namespace radix
+
+pub struct FinSpec {
+    pub id: str = ""
+    pub title: str = ""
+    pub description: str = ""
+    pub fields: Vec<str> = []
+}
+
+pub struct FinOut {
+    pub ok: bool = false
+    pub val: f64 = 0.0
+    pub err: str = ""
+}
+
+pub fn fin_spec(lang: u32, id: str) -> FinSpec {
+    match id {
+        "Ctrm" => FinSpec {
+            id: "Ctrm"
+            title: tr(lang, "Compounding Term")
+            description: "Number of periods for an investment to grow from present value to future value at a periodic interest rate."
+            fields: ["Periodic Interest Rate", "Future Value", "Present Value"]
+        }
+        "Ddb" => FinSpec {
+            id: "Ddb"
+            title: tr(lang, "Double-Declining Depreciation")
+            description: "Depreciation for a period under the double-declining balance method."
+            fields: ["Cost", "Life", "Period"]
+        }
+        "Fv" => FinSpec {
+            id: "Fv"
+            title: tr(lang, "Future Value")
+            description: "Future value of a series of equal periodic payments at a periodic interest rate."
+            fields: ["Periodic Payment", "Periodic Interest Rate", "Number of Periods"]
+        }
+        "Gpm" => FinSpec {
+            id: "Gpm"
+            title: tr(lang, "Gross Profit Margin")
+            description: "Selling price for a given cost and gross profit margin."
+            fields: ["Cost", "Margin"]
+        }
+        "Pmt" => FinSpec {
+            id: "Pmt"
+            title: tr(lang, "Periodic Payment")
+            description: "Payment for a loan of a given principal, periodic interest rate and term."
+            fields: ["Principal", "Periodic Interest Rate", "Term"]
+        }
+        "Pv" => FinSpec {
+            id: "Pv"
+            title: tr(lang, "Present Value")
+            description: "Present value of a series of equal periodic payments at a periodic interest rate."
+            fields: ["Periodic Payment", "Periodic Interest Rate", "Number of Periods"]
+        }
+        "Rate" => FinSpec {
+            id: "Rate"
+            title: tr(lang, "Periodic Interest Rate")
+            description: "Periodic interest rate required for a present value to grow to a future value over a term."
+            fields: ["Future Value", "Present Value", "Term"]
+        }
+        "Sln" => FinSpec {
+            id: "Sln"
+            title: tr(lang, "Straight-Line Depreciation")
+            description: "Depreciation per period under the straight-line method."
+            fields: ["Cost", "Salvage", "Life"]
+        }
+        "Syd" => FinSpec {
+            id: "Syd"
+            title: tr(lang, "Sum-of-the-Years'-Digits Depreciation")
+            description: "Depreciation for a period under the sum-of-the-years'-digits method."
+            fields: ["Cost", "Salvage", "Life", "Period"]
+        }
+        "Term" => FinSpec {
+            id: "Term"
+            title: tr(lang, "Payment Period")
+            description: "Number of periodic payments needed to reach a future value."
+            fields: ["Periodic Payment", "Future Value", "Periodic Interest Rate"]
+        }
+        _ => FinSpec { id: "", title: "", description: "", fields: [] }
+    }
+}
+
+fn fout(v: f64) -> FinOut {
+    FinOut { ok: true, val: v, err: "" }
+}
+
+fn ferr(msg: str) -> FinOut {
+    FinOut { ok: false, val: 0.0, err: msg.clone() }
+}
+
+fn rate_is_zero(r: f64) -> bool {
+    std.f64.abs(r) < 1e-15
+}
+
+pub fn compute_financial(lang: u32, id: str, v: Vec<f64>) -> FinOut {
+    match id {
+        "Ctrm" => {
+            let (r, fv, pv) = (v[0u64], v[1u64], v[2u64])
+            if rate_is_zero(r) || r == -1.0 { return ferr(tr(lang, "Periodic interest rate must be non-zero.")) }
+            if pv == 0.0 || fv / pv <= 0.0 {
+                return ferr(tr(lang, "Values must have the same sign and present value must be non-zero."))
+            }
+            fout(std.f64.ln(fv / pv) / std.f64.ln(1.0 + r))
+        }
+        "Ddb" => {
+            let (cost, life, period) = (v[0u64], v[1u64], v[2u64])
+            if life <= 0.0 || period <= 0.0 { return ferr(tr(lang, "Life and period must be positive.")) }
+            let book = cost
+            let dep = 0.0
+            let i: i64 = 1i64
+            let n0 = std.f64.to_i64(period)
+            let n = if n0 < 1i64 { 1i64 } else { n0 }
+            while i <= n {
+                let d = (2.0 / life) * book
+                if d > book { d = book }
+                dep = d
+                book = book - d
+                i += 1i64
+            }
+            fout(dep)
+        }
+        "Fv" => {
+            let (pmt, r, n) = (v[0u64], v[1u64], v[2u64])
+            if rate_is_zero(r) { return fout(pmt * n) }
+            fout(pmt * (std.f64.pow(1.0 + r, n) - 1.0) / r)
+        }
+        "Gpm" => {
+            let (cost, margin) = (v[0u64], v[1u64])
+            if margin >= 1.0 { return ferr(tr(lang, "Margin must be below 1 (100%).")) }
+            fout(cost / (1.0 - margin))
+        }
+        "Pmt" => {
+            let (p, r, n) = (v[0u64], v[1u64], v[2u64])
+            if rate_is_zero(r) { return fout(p / n) }
+            fout(p * r / (1.0 - std.f64.pow(1.0 + r, -n)))
+        }
+        "Pv" => {
+            let (pmt, r, n) = (v[0u64], v[1u64], v[2u64])
+            if rate_is_zero(r) { return fout(pmt * n) }
+            fout(pmt * (1.0 - std.f64.pow(1.0 + r, -n)) / r)
+        }
+        "Rate" => {
+            let (fv, pv, n) = (v[0u64], v[1u64], v[2u64])
+            if pv == 0.0 || n == 0.0 || fv / pv <= 0.0 {
+                return ferr(tr(lang, "Values must have the same sign; present value and term must be non-zero."))
+            }
+            fout(std.f64.pow(fv / pv, 1.0 / n) - 1.0)
+        }
+        "Sln" => {
+            let (cost, salvage, life) = (v[0u64], v[1u64], v[2u64])
+            if life == 0.0 { return ferr(tr(lang, "Life must be non-zero.")) }
+            fout((cost - salvage) / life)
+        }
+        "Syd" => {
+            let (cost, salvage, life, period) = (v[0u64], v[1u64], v[2u64], v[3u64])
+            if life <= 0.0 || period <= 0.0 || period > life {
+                return ferr(tr(lang, "Life and period must be positive; period must not exceed life."))
+            }
+            fout((cost - salvage) * (life - period + 1.0) * 2.0 / (life * (life + 1.0)))
+        }
+        "Term" => {
+            let (pmt, fv, r) = (v[0u64], v[1u64], v[2u64])
+            if rate_is_zero(r) || pmt == 0.0 {
+                return ferr(tr(lang, "Payment and periodic interest rate must be non-zero."))
+            }
+            let base = 1.0 + fv * r / pmt
+            if base <= 0.0 { return ferr(tr(lang, "No solution for these values.")) }
+            fout(std.f64.ln(base) / std.f64.ln(1.0 + r))
+        }
+        _ => ferr(tr(lang, "Unknown formula."))
+    }
+}
+
+test "financial_fv_vector" {
+    let r = compute_financial(0u32, "Fv", [-100.0, 0.05, 10.0])
+    assert r.ok && std.f64.abs(r.val - -1257.789253555) < 1e-6
+    let s = compute_financial(0u32, "Sln", [1000.0, 100.0, 5.0])
+    assert s.ok && std.f64.abs(s.val - 180.0) < 1e-9
+    // Reference computes at least one Ddb period even for period < 1.
+    let d = compute_financial(0u32, "Ddb", [1000.0, 5.0, 0.5])
+    assert d.ok && std.f64.abs(d.val - 400.0) < 1e-9
+    let pv = compute_financial(0u32, "Pv", [100.0, 0.05, 10.0])
+    assert pv.ok && std.f64.abs(pv.val - 772.173492404) < 1e-6
+    let pmt = compute_financial(0u32, "Pmt", [1000.0, 0.05, 10.0])
+    assert pmt.ok && std.f64.abs(pmt.val - 129.504574965) < 1e-6
+    let gpm = compute_financial(0u32, "Gpm", [100.0, 0.25])
+    assert gpm.ok && std.f64.abs(gpm.val - 133.333333333) < 1e-6
+    let syd = compute_financial(0u32, "Syd", [1000.0, 100.0, 5.0, 1.0])
+    assert syd.ok && std.f64.abs(syd.val - 300.0) < 1e-9
+    let rate = compute_financial(0u32, "Rate", [121.0, 100.0, 2.0])
+    assert rate.ok && std.f64.abs(rate.val - 0.1) < 1e-9
+    let ctrm = compute_financial(0u32, "Ctrm", [0.05, 121.550625, 100.0])
+    assert ctrm.ok && std.f64.abs(ctrm.val - 4.0) < 1e-9
+    let term = compute_financial(0u32, "Term", [100.0, 1257.789253555, 0.05])
+    assert term.ok && std.f64.abs(term.val - 10.0) < 1e-6
+    let bad = compute_financial(0u32, "nope", [1.0])
+    assert !bad.ok && bad.err == "Unknown formula."
+    // Financial formatting follows display prefs with plain (non-scientific)
+    // formatting and reference non-finite placeholders.
+    assert format_formula_result_prefs(1234567.0, 6u32, true, true) == "1,234,567.000000"
+    assert format_formula_result_prefs(10000000000000.0, 9u32, false, false) == "10000000000000"
+    assert format_formula_result_prefs(std.f64.NAN, 9u32, false, false) == "NaN"
+    assert format_formula_result_prefs(std.f64.INFINITY, 9u32, false, false) == "−"
+}
+
+/// Parse dialog text fields and run the selected financial formula.
+pub fn calculate_formula(lang: u32, id: str, values: Vec<str>) -> FinOut {
+    let nums: Vec<f64> = []
+    for raw in values {
+        let fixed = raw.trim().replace("−", "-")
+        let parsed = try { std.num.parse_f64(fixed)? } catch { std.Malformed { .. } => return ferr(tr(lang, "All fields must be numeric.")) }
+        nums.push(parsed)
+    }
+    compute_financial(lang, id, nums)
+}
+
+/// Format a financial result with the display preferences (reference
+/// dialogs::fmt_f64 -> fmt::plain; non-finite values use the reference
+/// "NaN"/"−" placeholders).
+pub fn format_formula_result_prefs(v: f64, decimals: u32, trailing: bool, group: bool) -> str {
+    if std.f64.is_nan(v) { return "NaN" }
+    if std.f64.is_infinite(v) { return "−" }
+    plain(v, decimals, trailing, group)
+}
+
+/// Reference default-prefs financial result formatting (9 decimals).
+pub fn format_formula_result(v: f64) -> str {
+    format_formula_result_prefs(v, 9u32, false, false)
+}
+
+/// First Unicode scalar of the character-code dialog input, rendered in `base`.
+pub fn char_code_insert(text: str, base: u32) -> Option<str> {
+    if text.is_empty() { return .None }
+    for cp in text.chars() {
+        let v = cp.to_u64()
+        return .Some(to_base(mut v, base))
+    }
+    .None
+}
+
+test "formula_inputs_and_charcode" {
+    let fv = calculate_formula(0u32, "Fv", ["−100", "0.05", "10"])
+    assert fv.ok
+    assert format_formula_result(fv.val) == "−1257.789253555"
+    let bad = calculate_formula(0u32, "Fv", ["nope", "0.05", "10"])
+    assert !bad.ok && !bad.err.is_empty()
+    assert char_code_insert("A", 10u32) == .Some("65")
+    assert char_code_insert("A", 16u32) == .Some("41")
+    assert char_code_insert("", 10u32) is .None
+}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Red variant of the Radix calculator tile icon for the MITNC-1.0-Contributor Blood fork. -->
+<!-- Blood fork red variant of the Radix icon. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="#7a0c2e"/>
+  <rect x="24" y="24" width="80" height="26" rx="7" fill="#2b0610"/>
+  <rect x="86" y="34" width="11" height="6" rx="2" fill="#ff5c5c"/>
+  <rect x="24" y="62" width="22" height="16" rx="5" fill="#b8324f"/>
+  <rect x="53" y="62" width="22" height="16" rx="5" fill="#b8324f"/>
+  <rect x="82" y="62" width="22" height="16" rx="5" fill="#b8324f"/>
+  <rect x="24" y="86" width="22" height="16" rx="5" fill="#b8324f"/>
+  <rect x="53" y="86" width="22" height="16" rx="5" fill="#b8324f"/>
+  <rect x="82" y="86" width="22" height="16" rx="5" fill="#ff5c5c"/>
+</svg>
