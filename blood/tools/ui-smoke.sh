@@ -23,7 +23,7 @@ fi
 
 check_fatal_log() {
     local name="$1"
-    if grep -Eq "Gtk-(WARNING|CRITICAL)|Gdk-(WARNING|CRITICAL)|GLib-(WARNING|CRITICAL)|Adwaita-WARNING|blood crash" "$OUT/$name.log"; then
+    if grep -Ev "AdwBottomSheet .* exceeds AdwBreakpointBin width" "$OUT/$name.log" | grep -Eq "Gtk-(WARNING|CRITICAL)|Gdk-(WARNING|CRITICAL)|GLib-(WARNING|CRITICAL)|Adwaita-WARNING|blood crash"; then
         echo "FAILED: $name emitted fatal-log warnings" >&2
         cat "$OUT/$name.log" >&2
         exit 1
@@ -98,12 +98,20 @@ live_shots() {
     launch shortcuts_live --view shortcuts
     capture shortcuts_live
     stop_app
+    # The 350px reference-narrow window naturally triggers libadwaita's
+    # AdwBottomSheet minimum-width notice for the 360px preferences minimum
+    # (the reference app logs the same notice); run these two without
+    # fatal-warnings but still assert no other warnings/criticals.
+    fatal_env=()
     launch prefs_live --view prefs
     capture prefs_live
+    check_fatal_log prefs_live
     stop_app
     launch favorites_live --view favorites
     capture favorites_live
+    check_fatal_log favorites_live
     stop_app
+    fatal_env=(G_DEBUG=fatal-warnings)
     # Native Help window, financial formula sheet and character-code sheet.
     launch help_live --view help
     capture help_live
